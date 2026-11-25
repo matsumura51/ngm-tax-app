@@ -137,14 +137,14 @@ export default function ClientsPage() {
 
   const divisionOptions = Array.from(new Set(allUsers.map(u => u.division).filter(Boolean))).sort() as string[]
   const staffInDivision = filterDivision ? new Set(allUsers.filter(u => u.division === filterDivision).map(u => staffKey(u.name))) : null
-  const staffOptions = Array.from(new Set(clients.map(c => c.primary_staff).filter(s => !staffInDivision || staffInDivision.has(staffKey(s))).filter(Boolean))).sort() as string[]
+  const staffOptions = Array.from(new Map(clients.map(c => c.primary_staff?.trim()).filter((s): s is string => !!s).filter(s => !staffInDivision || staffInDivision.has(staffKey(s))).map(s => [staffKey(s), s] as const).reverse()).values()).sort() as string[]
 
   const norm = (s: string) => s.normalize('NFKC').toLowerCase()
   const filtered = clients.filter(c => {
     if (!showAll && (c.contract_end_date || c.contract_status === '契約終了')) return false
     if (search && !norm(c.name).includes(norm(search)) && !norm(c.code).includes(norm(search))) return false
     if (filterDivision && staffInDivision && !staffInDivision.has(staffKey(c.primary_staff))) return false
-    if (staffFilter && c.primary_staff !== staffFilter) return false
+    if (staffFilter && staffKey(c.primary_staff) !== staffKey(staffFilter)) return false
     if (entityFilter && c.entity_type !== entityFilter) return false
     if (fiscalFilter !== '') {
       const fv = Number(fiscalFilter)

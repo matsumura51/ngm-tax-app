@@ -57,7 +57,7 @@ export default function UserDetailPage({ params }: { params: Promise<{ id: strin
     setSaving(true)
     const supabase = createClient()
     const { error } = await supabase.from('users').update({
-      name: form.name,
+      name: form.name.trim(),
       code: form.code || null,
       department: form.department || null,
       role: form.role,

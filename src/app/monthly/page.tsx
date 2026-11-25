@@ -758,7 +758,7 @@ function MonthlyContent() {
 
   const divisionOptions = Array.from(new Set(allUsers.map(u => u.division).filter(Boolean))).sort() as string[]
   const staffInDivision = filterDivision ? new Set(allUsers.filter(u => u.division === filterDivision).map(u => staffKey(u.name))) : null
-  const staffOptions = Array.from(new Set(clients.map(c => c.primary_staff).filter(s => !staffInDivision || staffInDivision.has(staffKey(s))).filter(Boolean))).sort()
+  const staffOptions = Array.from(new Map(clients.map(c => c.primary_staff?.trim()).filter((s): s is string => !!s).filter(s => !staffInDivision || staffInDivision.has(staffKey(s))).map(s => [staffKey(s), s] as const).reverse()).values()).sort()
   const fiscalOrder = (fm: number | null | undefined) =>
     fm === null || fm === undefined || fm === 0 ? 13 : fm
 
@@ -766,7 +766,7 @@ function MonthlyContent() {
   const filtered = clients.filter(c => {
     if (search && !norm(c.name).includes(norm(search)) && !norm(c.code).includes(norm(search))) return false
     if (filterDivision && staffInDivision && !staffInDivision.has(staffKey(c.primary_staff))) return false
-    if (filterStaff && c.primary_staff !== filterStaff) return false
+    if (filterStaff && staffKey(c.primary_staff) !== staffKey(filterStaff)) return false
     if (filterFiscalMonth !== '') {
       const fm = filterFiscalMonth === '個人' ? 0 : parseInt(filterFiscalMonth)
       if (c.fiscal_month !== fm) return false
