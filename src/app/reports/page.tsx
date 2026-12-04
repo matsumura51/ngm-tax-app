@@ -110,12 +110,13 @@ interface ReportData {
     monthly_fee_settlement: Record<string, string | null> | null
     monthly_fee_yearend: Record<string, string | null> | null
   }[]
+  taxReturns: { client_code: string | null; year: number; tax_fee: number | null }[]
 }
 
 // 実績レポートに必要なデータを同時に読み込む（work_time入力済みの日報明細・日報・報酬・ユーザー）
 async function fetchReportData(): Promise<ReportData> {
   const supabase = createClient()
-  const [{ data: users }, details, reports, progress] = await Promise.all([
+  const [{ data: users }, details, reports, progress, taxReturns] = await Promise.all([
     supabase.from('users').select('name, division').order('name'),
     fetchAllRowsParallel<ReportData['details'][number]>(() => supabase
       .from('daily_report_details')
@@ -128,8 +129,13 @@ async function fetchReportData(): Promise<ReportData> {
       .from('monthly_progress')
       .select('client_code, monthly_fee, monthly_fee_settlement, monthly_fee_yearend, fiscal_month, year')
       .order('id')),
+    fetchAllRows<ReportData['taxReturns'][number]>(() => supabase
+      .from('tax_return_records')
+      .select('client_code, year, tax_fee')
+      .gt('tax_fee', 0)
+      .order('id')),
   ])
-  return { users: users || [], details, reports, progress }
+  return { users: users || [], details, reports, progress, taxReturns }
 }
 
 export default function ReportsPage() {
@@ -328,6 +334,29 @@ export default function ReportsPage() {
       code => !!yearendInfo[code],
       (code, ry, rm) => inMonthWindow(yearendInfo[code].feeYear - 1, 10, 6, ry, rm)
     )
+
+    // 確定申告報酬（税抜）: 確定申告進捗の年分ごとの報酬を、日報で「確定申告」区分・年度がその年分の入力をした全担当者で均等割。
+    // 各担当者は自分が最初に入力した月のレポートで受け取る（月をまたいでもOK、二重に受け取らない）
+    const taxReturnFee: Record<string, number> = {}  // 'コード|年' → 報酬
+    for (const t of data.taxReturns) {
+      if (t.client_code && t.tax_fee && t.tax_fee > 0) taxReturnFee[`${t.client_code}|${t.year}`] = t.tax_fee
+    }
+    const taxReturnStaff: Record<string, Record<string, string>> = {}  // 'コード|年' → 担当者 → 最初に入力した月'YYYY-M'
+    for (const d of details) {
+      if (d.task_type !== '確定申告' || !d.client_code) continue
+      const fy = parseInt(String(d.subject || '').slice(0, 4), 10)
+      if (isNaN(fy)) continue
+      const k = `${d.client_code}|${fy}`
+      if (!taxReturnFee[k]) continue
+      const rdate = allReportDate[d.report_id], user = allReportUser[d.report_id]
+      if (!rdate || !user) continue
+      const [ry, rm] = rdate.split('-').map(Number)
+      if (!taxReturnStaff[k]) taxReturnStaff[k] = {}
+      const cur = taxReturnStaff[k][user]
+      if (!cur) { taxReturnStaff[k][user] = `${ry}-${rm}`; continue }
+      const [cy, cm] = cur.split('-').map(Number)
+      if (ry < cy || (ry === cy && rm < cm)) taxReturnStaff[k][user] = `${ry}-${rm}`
+    }
 
     // 月額報酬が無く決算報酬のみの法人かどうか
     const hasNoMonthlyFee = (code: string): boolean => !Object.values(feeByMonth[code] || {}).some(f => f > 0)
@@ -534,6 +563,21 @@ export default function ReportsPage() {
           }
         }
         // 年末調整はTASK_ALLOCに含まれずPot Aでは元々配分されないため、rowEntriesからの除外は不要
+      }
+
+      // 確定申告報酬：年分ごとに、日報で確定申告を入力した担当者で均等割（最初に入力した月で受け取る）
+      {
+        const thisMonthKey = `${year}-${Number(monthStr)}`
+        for (const [k, byUser] of Object.entries(taxReturnStaff)) {
+          if (!k.startsWith(row.client_code + '|')) continue
+          const users = Object.keys(byUser)
+          const share = taxReturnFee[k] / users.length
+          for (const u of users) {
+            if (byUser[u] !== thisMonthKey) continue
+            row.staff_alloc[u] = (row.staff_alloc[u] || 0) + share
+            potBCTotal += share
+          }
+        }
       }
 
       // Pot A（月額報酬ベースの通常配分）。表示用「月次報酬」＝ 当月に初めて処理対象になった月の報酬 ＋ 決算報酬・年末調整の今月配分分

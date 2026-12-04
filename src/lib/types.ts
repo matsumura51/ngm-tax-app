@@ -384,6 +384,7 @@ export interface TaxReturnRecord {
   return_method: string | null
   notes: string | null
   next_year_notes: string | null
+  tax_fee: number | null  // 税理士報酬（税抜）
   created_at: string
 }
 

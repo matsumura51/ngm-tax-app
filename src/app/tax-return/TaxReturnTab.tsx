@@ -28,7 +28,7 @@ function emptyForm(year: number): FormData {
     e_filing_at: null, e_filing_pdf: null,
     payment_method: null, general_ledger_pdf: false,
     doc_returned: false, return_method: null,
-    notes: null, next_year_notes: null,
+    notes: null, next_year_notes: null, tax_fee: null,
   }
 }
 
@@ -38,6 +38,8 @@ function DateInput({ value, onChange }: { value: string | null; onChange: (v: st
       onChange={e => onChange(e.target.value || null)} />
   )
 }
+
+const yen = (n: number | null | undefined) => n ? n.toLocaleString('ja-JP') : ''
 
 const statusColor: Record<string, string> = {
   '未着手': 'bg-gray-100 text-gray-600',
@@ -189,6 +191,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
 
   const doneCount = filtered.filter(r => DONE_STATUSES.includes(r.status)).length
   const nextYearCount = filtered.filter(r => r.next_year_notes).length
+  const feeTotal = filtered.reduce((sum, r) => sum + (r.tax_fee || 0), 0)
 
   function handlePrint() {
     const reiwa = year - 2018
@@ -208,6 +211,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
       <td class="dt">${r.e_filing_at || ''}</td>
       <td>${r.e_filing_pdf || ''}</td>
       <td>${r.payment_method || ''}</td>
+      <td class="r">${yen(r.tax_fee)}</td>
       <td class="c">${r.general_ledger_pdf ? '有' : ''}</td>
       <td class="c">${r.doc_returned ? '✓' : ''}</td>
       <td>${r.return_method || ''}</td>
@@ -229,10 +233,10 @@ export default function TaxReturnTab({ year, openCode }: Props) {
     thead{display:table-header-group}
     .alt{background:#f0f6ff}.hasnote{background:#fffbeb}
     .name{width:9%}.dt{width:4%;text-align:center}.c{width:2.5%;text-align:center}
-    .note{width:7%}.st{width:4.5%;text-align:center}
+    .r{text-align:right}.note{width:7%}.st{width:4.5%;text-align:center}
     </style></head><body>
     <h1>${title}</h1>
-    <div class="sub">完了 ${doneCount}件 / 全${filtered.length}件${nextYearCount > 0 ? `　⚠ 翌年引継 ${nextYearCount}件` : ''}</div>
+    <div class="sub">完了 ${doneCount}件 / 全${filtered.length}件　報酬合計（税抜） ${feeTotal.toLocaleString('ja-JP')}円${nextYearCount > 0 ? `　⚠ 翌年引継 ${nextYearCount}件` : ''}</div>
     <table>
       <thead><tr>
         <th style="width:4%">顧客CD</th><th class="name">顧客名</th>
@@ -241,7 +245,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
         <th style="width:3.5%">申告種別</th><th style="width:4%">所得区分</th>
         <th class="c">消費税</th>
         <th class="dt">申告書完了</th><th class="dt">税理士確認</th><th class="dt">電子送信</th>
-        <th style="width:3%">PDF</th><th style="width:4%">納付方法</th>
+        <th style="width:3%">PDF</th><th style="width:4%">納付方法</th><th style="width:4.5%">報酬(税抜)</th>
         <th class="c">元帳PDF</th><th class="c">書類返却</th>
         <th style="width:4%">返却方法</th>
         <th class="note">備考</th><th class="note">翌年引継</th>
@@ -258,13 +262,13 @@ export default function TaxReturnTab({ year, openCode }: Props) {
     const reiwa = year - 2018
     const header = ['顧客CD', '顧客名', '担当者', '入力担当', '書類預り日', 'データ入力完了',
       '申告種別', '所得区分', '消費税申告', '申告書完了', '税理士確認', '電子送信',
-      '電子申告PDF', '納付方法', '元帳PDF', '書類返却', '返却方法', '備考', '翌年引継ぎ事項', '進捗']
+      '電子申告PDF', '納付方法', '税理士報酬（税抜）', '元帳PDF', '書類返却', '返却方法', '備考', '翌年引継ぎ事項', '進捗']
     const rows = filtered.map(r => [
       r.client_code || '', r.client_name, r.staff_name || '', r.input_staff || '',
       r.doc_received_at || '', r.data_input_completed_at || '',
       r.tax_type || '', r.income_category || '', r.consumption_tax ? '有' : '',
       r.return_completed_at || '', r.accountant_check_at || '', r.e_filing_at || '',
-      r.e_filing_pdf || '', r.payment_method || '',
+      r.e_filing_pdf || '', r.payment_method || '', r.tax_fee ?? '',
       r.general_ledger_pdf ? '有' : '', r.doc_returned ? '✓' : '', r.return_method || '',
       r.notes || '', r.next_year_notes || '', r.status,
     ])
@@ -308,6 +312,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
         </div>
         <span className="text-sm text-gray-500 ml-1">
           完了 <span className="font-bold text-green-600">{doneCount}</span> / {filtered.length}件
+          <span className="ml-3">報酬合計（税抜） <span className="font-bold text-gray-700">{feeTotal.toLocaleString('ja-JP')}</span>円</span>
           {nextYearCount > 0 && (
             <span className="ml-3 text-amber-600 font-medium">⚠ 翌年引継 {nextYearCount}件</span>
           )}
@@ -346,6 +351,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
                 <th className="px-2 py-2 text-center w-22">電子送信</th>
                 <th className="px-2 py-2 text-center w-14">PDF</th>
                 <th className="px-2 py-2 text-center w-22">納付方法</th>
+                <th className="px-2 py-2 text-right w-24 whitespace-nowrap">報酬(税抜)</th>
                 <th className="px-2 py-2 text-center w-14">元帳PDF</th>
                 <th className="px-2 py-2 text-center w-14">書類返却</th>
                 <th className="px-2 py-2 text-center w-20">返却方法</th>
@@ -381,6 +387,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
                     <td className="px-2 py-1.5 text-center">{rec.e_filing_at ? <span className="text-green-700">✓ {rec.e_filing_at}</span> : <span className="text-gray-300">—</span>}</td>
                     <td className="px-2 py-1.5 text-center text-gray-600">{rec.e_filing_pdf || <span className="text-gray-300">—</span>}</td>
                     <td className="px-2 py-1.5 text-center text-gray-600">{rec.payment_method || <span className="text-gray-300">—</span>}</td>
+                    <td className="px-2 py-1.5 text-right text-gray-700 whitespace-nowrap">{rec.tax_fee ? yen(rec.tax_fee) : <span className="text-gray-300">—</span>}</td>
                     <td className="px-2 py-1.5 text-center">{rec.general_ledger_pdf ? <span className="text-blue-600 font-bold">有</span> : <span className="text-gray-300">—</span>}</td>
                     <td className="px-2 py-1.5 text-center">{rec.doc_returned ? <span className="text-green-700 font-bold">✓</span> : <span className="text-gray-300">—</span>}</td>
                     <td className="px-2 py-1.5 text-center text-gray-600">{rec.return_method || <span className="text-gray-300">—</span>}</td>
@@ -481,6 +488,15 @@ export default function TaxReturnTab({ year, openCode }: Props) {
                   <select className={ic} value={form.payment_method || ''} onChange={e => setF('payment_method', e.target.value || null)}>
                     {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
                   </select></div>
+              </div>
+              {/* 税理士報酬 */}
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="text-xs text-gray-500 block mb-1">税理士報酬（税抜）</label>
+                  <input type="text" inputMode="numeric" className={ic + ' text-right'} placeholder="例: 50,000"
+                    value={yen(form.tax_fee)}
+                    onChange={e => { const raw = e.target.value.replace(/[^0-9]/g, ''); setF('tax_fee', raw ? parseInt(raw, 10) : null) }} />
+                  <div className="text-[11px] text-gray-400 mt-0.5">実績レポートで「確定申告」を日報に入力した人に人数割りで配分します</div>
+                </div>
               </div>
               {/* チェック */}
               <div className="grid grid-cols-2 gap-4 pt-1">
