@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, use } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
+import { facilityConflictMessage } from '@/lib/facilityConflict'
 import { Schedule } from '@/lib/types'
 import { ChevronLeft, Trash2 } from 'lucide-react'
 import Link from 'next/link'
@@ -206,6 +207,10 @@ export default function ScheduleDetailPage({ params }: { params: Promise<{ id: s
   async function save() {
     setSaving(true)
     const supabase = createClient()
+    // 会議室①・会議室②・アクアの二重予約は保存しない（この予定自身は除く）
+    const conflict = await facilityConflictMessage(supabase, selectedFacilities,
+      [{ start: toLocalISOString(form.date, form.start_time), end: toLocalISOString(form.date, form.end_time) }], id)
+    if (conflict) { alert(conflict); setSaving(false); return }
     const { error } = await supabase.from('schedules').update({
       title: form.title || makeAutoTitle(form.client_name, form.color) || '（タイトルなし）',
       start_datetime: toLocalISOString(form.date, form.start_time),

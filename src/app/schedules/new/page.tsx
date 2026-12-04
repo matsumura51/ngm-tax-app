@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
+import { facilityConflictMessage } from '@/lib/facilityConflict'
 import { ChevronLeft } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
@@ -250,6 +251,11 @@ function ScheduleNewForm() {
     } else {
       dates = [form.date, ...validExtraDates]
     }
+
+    // 会議室①・会議室②・アクアの二重予約は保存しない
+    const conflict = await facilityConflictMessage(supabase, selectedFacilities,
+      dates.map(d => ({ start: toLocalISOString(d, form.start_time), end: toLocalISOString(d, form.end_time) })))
+    if (conflict) { alert(conflict); setSaving(false); return }
 
     if (dates.length === 1) {
       const { error } = await supabase.from('schedules').insert({
