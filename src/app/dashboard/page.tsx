@@ -100,6 +100,36 @@ interface TaxSchedItem {
   staff?: string | null
 }
 
+// 予定納税一覧の並べ替え。見出しを押した時・読み込んだ時だけ並べ直す（入力中に行が動かないように）
+type TaxSortKey = 'client_name' | 'staff' | 'tax_type' | 'amount' | 'deadline' | 'payment_method' | 'send_date' | 'payment_date' | 'contact_date' | 'confirmation'
+type TaxSort = { key: TaxSortKey; dir: 'asc' | 'desc' }
+const TAX_SORT_STORAGE = 'dashboard_taxSort'
+function loadTaxSort(): TaxSort {
+  try {
+    const v = JSON.parse(localStorage.getItem(TAX_SORT_STORAGE) || 'null')
+    if (v && typeof v.key === 'string' && (v.dir === 'asc' || v.dir === 'desc')) return v
+  } catch { /* 既定のまま */ }
+  return { key: 'client_name', dir: 'asc' }
+}
+function taxSortOrder(items: TaxSchedItem[], sort: TaxSort): string[] {
+  const val = (s: TaxSchedItem): string | number | null => {
+    if (sort.key === 'amount') { const n = parseInt(String(s.amount || '').replace(/[^0-9-]/g, ''), 10); return isNaN(n) ? null : n }
+    const v = s[sort.key]
+    return v == null || v === '' ? null : String(v)
+  }
+  const sign = sort.dir === 'asc' ? 1 : -1
+  return [...items].sort((a, b) => {
+    const va = val(a), vb = val(b)
+    if (va === null && vb !== null) return 1   // 空欄はいつも下
+    if (vb === null && va !== null) return -1
+    if (va !== null && vb !== null && va !== vb) {
+      const c = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'ja')
+      if (c !== 0) return c * sign
+    }
+    return a.client_name.localeCompare(b.client_name, 'ja')
+  }).map(s => s.id)
+}
+
 // 予定納税の金額がどこから・いつ入ったものか（例：「決算業務 10/27」「シート 7/30」）
 const TAX_SOURCE_LABEL: Record<string, string> = { sheet: 'シート', settle: '決算業務', bulk: '一括生成' }
 function taxSourceLabel(s: { source: string | null; imported_at: string | null }): string {
@@ -154,6 +184,17 @@ export default function DashboardPage() {
   const [returnModalStaff, setReturnModalStaff] = useState<string | null>(null)
 
   const [taxSchedules, setTaxSchedules] = useState<TaxSchedItem[]>([])
+  const [taxSort, setTaxSort] = useState<TaxSort>({ key: 'client_name', dir: 'asc' })
+  const taxSortRef = React.useRef<TaxSort>(taxSort)
+  const [taxOrder, setTaxOrder] = useState<string[]>([])
+  useEffect(() => { const v = loadTaxSort(); taxSortRef.current = v; setTaxSort(v) }, [])
+  function changeTaxSort(key: TaxSortKey) {
+    const next: TaxSort = taxSort.key === key ? { key, dir: taxSort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }
+    taxSortRef.current = next
+    setTaxSort(next)
+    setTaxOrder(taxSortOrder(taxSchedules, next))
+    try { localStorage.setItem(TAX_SORT_STORAGE, JSON.stringify(next)) } catch { /* 無視 */ }
+  }
   const [taxSchedYear, setTaxSchedYear] = useState(new Date().getFullYear())
   const [taxSchedMonth, setTaxSchedMonth] = useState(new Date().getMonth() + 1)
   const [taxSchedLoading, setTaxSchedLoading] = useState(false)
@@ -538,6 +579,7 @@ export default function DashboardPage() {
     }
 
     setTaxSchedules(items)
+    setTaxOrder(taxSortOrder(items, taxSortRef.current))
     setTaxSchedLoading(false)
   }
 
@@ -1436,20 +1478,20 @@ export default function DashboardPage() {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-xs text-gray-500">
                 <tr>
-                  <th className="text-left px-4 py-2 font-medium">顧客名</th>
-                  <th className="text-left px-4 py-2 font-medium">担当者</th>
-                  <th className="text-left px-4 py-2 font-medium">税目</th>
-                  <th className="text-right px-4 py-2 font-medium">金額</th>
-                  <th className="text-center px-4 py-2 font-medium">期限</th>
-                  <th className="text-center px-4 py-2 font-medium">納付方法</th>
-                  <th className="text-center px-4 py-2 font-medium">送付日</th>
-                  <th className="text-center px-4 py-2 font-medium">納付日</th>
-                  <th className="text-center px-4 py-2 font-medium">連絡日</th>
-                  <th className="text-center px-4 py-2 font-medium w-28">確認</th>
+                  <th className="text-left px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('client_name')} title="押すと並べ替え">顧客名{taxSort.key === 'client_name' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-left px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('staff')} title="押すと並べ替え">担当者{taxSort.key === 'staff' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-left px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('tax_type')} title="押すと並べ替え">税目{taxSort.key === 'tax_type' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-right px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('amount')} title="押すと並べ替え">金額{taxSort.key === 'amount' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-center px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('deadline')} title="押すと並べ替え">期限{taxSort.key === 'deadline' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-center px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('payment_method')} title="押すと並べ替え">納付方法{taxSort.key === 'payment_method' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-center px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('send_date')} title="押すと並べ替え">送付日{taxSort.key === 'send_date' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-center px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('payment_date')} title="押すと並べ替え">納付日{taxSort.key === 'payment_date' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-center px-4 py-2 font-medium cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('contact_date')} title="押すと並べ替え">連絡日{taxSort.key === 'contact_date' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+                  <th className="text-center px-4 py-2 font-medium w-28 cursor-pointer select-none hover:text-indigo-600 whitespace-nowrap" onClick={() => changeTaxSort('confirmation')} title="押すと並べ替え">確認{taxSort.key === 'confirmation' ? (taxSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {taxSchedules.map(s => (
+                {[...taxOrder.map(id => taxSchedules.find(t => t.id === id)).filter((t): t is TaxSchedItem => !!t), ...taxSchedules.filter(t => !taxOrder.includes(t.id))].map(s => (
                   <tr key={s.id} className={`hover:bg-gray-50 ${s.confirmation === '済' ? 'opacity-60' : ''}`}>
                     <td className="px-4 py-2 font-medium text-gray-800">{s.client_name}</td>
                     <td className="px-4 py-2 text-gray-600 text-xs">{s.staff || '—'}</td>
