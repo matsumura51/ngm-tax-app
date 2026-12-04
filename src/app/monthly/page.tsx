@@ -1432,9 +1432,10 @@ function MonthlyContent() {
               <div className="space-y-3">
                 {([
                   { key: 'settle_next_corp_interim', label: '来期法人税中間' },
-                  { key: 'settle_next_con_interim',  label: '来期消費税中間' },
+                  { key: 'settle_next_con_interim',  label: '来期消費税中間（1回分）' },
                 ] as const).map(({ key, label }) => (
-                  <div key={key} className="flex items-center gap-3">
+                  <div key={key}>
+                  <div className="flex items-center gap-3">
                     <label className="text-xs font-medium text-gray-500 w-36 shrink-0">{label}</label>
                     <input
                       type="text" inputMode="numeric"
@@ -1449,6 +1450,20 @@ function MonthlyContent() {
                     {settleForm[key] && (
                       <button onClick={() => setSettleForm(f => ({ ...f, [key]: '' }))} className="text-gray-300 hover:text-gray-500 text-xs">✕</button>
                     )}
+                  </div>
+                  {key === 'settle_next_con_interim' && (() => {
+                    // 1回分の目安：年3回は前期確定額の3/12、年11回は1/12（年1回・0回は出さない）
+                    const div = settleForm['settle_con_tax_installments'] === '3' ? 4 : settleForm['settle_con_tax_installments'] === '11' ? 12 : 0
+                    const base = parseInt((settleForm['settle_con_tax_amount'] || '').replace(/[^0-9]/g, ''), 10)
+                    return (
+                      <div className="ml-[9.75rem] mt-1 text-[11px] leading-snug">
+                        <div className="text-orange-600">※1回の納付額を入力してください（{div === 4 ? '3回分' : div === 12 ? '11回分' : '複数回分'}の合計ではありません）</div>
+                        {div > 0 && base > 0 && (
+                          <div className="text-gray-500">目安：前期の確定額 {base.toLocaleString('ja-JP')}円 ÷ {div} ≒ {Math.round(base / div).toLocaleString('ja-JP')}円</div>
+                        )}
+                      </div>
+                    )
+                  })()}
                   </div>
                 ))}
               </div>
