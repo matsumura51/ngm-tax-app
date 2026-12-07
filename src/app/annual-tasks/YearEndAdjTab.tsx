@@ -12,7 +12,8 @@ const PAYMENT_METHODS = ['', 'ダイレクト', '納付書', 'クレジット', 
 const RETURN_METHODS = ['', '郵送', '訪問時', '来所時', '決算資料と同封']
 
 function fmtAmt(n: number) { return n ? n.toLocaleString('ja-JP') : '' }
-function parseAmt(s: string) { return parseInt(s.replace(/[^0-9]/g, '') || '0') || 0 }
+// 全角の数字（日本語入力のまま打った数字）も受け付ける
+function parseAmt(s: string) { return parseInt(s.normalize('NFKC').replace(/[^0-9]/g, '') || '0') || 0 }
 function fmtDisplay(n: number) { return n > 0 ? n.toLocaleString('ja-JP') + '円' : <span className="text-gray-300">—</span> }
 
 type FormData = Omit<YearEndAdjRecord, 'id' | 'created_at'>
@@ -428,7 +429,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
                 <div><label className="text-xs text-gray-500 block mb-1">納付期日</label>
                   <DateInput value={form.payment_due_at} onChange={v => setF('payment_due_at', v)} /></div>
                 <div><label className="text-xs text-gray-500 block mb-1">納税額（円）</label>
-                  <input className={ic} value={fmtAmt(form.tax_amount)}
+                  <input className={ic} inputMode="numeric" value={fmtAmt(form.tax_amount)}
                     onChange={e => setF('tax_amount', parseAmt(e.target.value))}
                     placeholder="0" /></div>
                 <div><label className="text-xs text-gray-500 block mb-1">納付確認</label>

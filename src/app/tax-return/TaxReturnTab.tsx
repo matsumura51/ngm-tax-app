@@ -494,7 +494,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
                 <div><label className="text-xs text-gray-500 block mb-1">税理士報酬（税抜）</label>
                   <input type="text" inputMode="numeric" className={ic + ' text-right'} placeholder="例: 50,000"
                     value={yen(form.tax_fee)}
-                    onChange={e => { const raw = e.target.value.replace(/[^0-9]/g, ''); setF('tax_fee', raw ? parseInt(raw, 10) : null) }} />
+                    onChange={e => { const raw = e.target.value.normalize('NFKC').replace(/[^0-9]/g, ''); setF('tax_fee', raw ? parseInt(raw, 10) : null) }} />
                   <div className="text-[11px] text-gray-400 mt-0.5">実績レポートで「確定申告」を日報に入力した人に人数割りで配分します</div>
                 </div>
               </div>

@@ -1254,7 +1254,7 @@ function MonthlyContent() {
                     <input type="text" inputMode="numeric"
                       value={fmtFee(monthDates[f.key])}
                       onChange={e => {
-                        const raw = e.target.value.replace(/[^0-9]/g, '')
+                        const raw = e.target.value.normalize('NFKC').replace(/[^0-9]/g, '')
                         setMonthDates(d => ({ ...d, [f.key]: raw }))
                       }}
                       placeholder="例: 10,000" className={inp} />
@@ -1277,7 +1277,7 @@ function MonthlyContent() {
                   <input type="text" inputMode="numeric"
                     value={fmtFee(monthDates[f.key])}
                     onChange={e => {
-                      const raw = e.target.value.replace(/[^0-9]/g, '')
+                      const raw = e.target.value.normalize('NFKC').replace(/[^0-9]/g, '')
                       setMonthDates(d => ({ ...d, [f.key]: raw }))
                     }}
                     placeholder="例: 50,000" className={inp} />
@@ -1389,7 +1389,7 @@ function MonthlyContent() {
                       type="text" inputMode="numeric"
                       value={settleForm['settle_corp_tax_amount'] ? parseInt(settleForm['settle_corp_tax_amount'].replace(/[^0-9]/g, '') || '0', 10).toLocaleString('ja-JP') : ''}
                       onChange={e => {
-                        const raw = e.target.value.replace(/[^0-9]/g, '')
+                        const raw = e.target.value.normalize('NFKC').replace(/[^0-9]/g, '')
                         setSettleForm(f => ({ ...f, settle_corp_tax_amount: raw }))
                       }}
                       placeholder="例: 1,200,000"
@@ -1405,7 +1405,7 @@ function MonthlyContent() {
                       type="text" inputMode="numeric"
                       value={settleForm['settle_con_tax_amount'] ? parseInt(settleForm['settle_con_tax_amount'].replace(/[^0-9]/g, '') || '0', 10).toLocaleString('ja-JP') : ''}
                       onChange={e => {
-                        const raw = e.target.value.replace(/[^0-9]/g, '')
+                        const raw = e.target.value.normalize('NFKC').replace(/[^0-9]/g, '')
                         setSettleForm(f => ({ ...f, settle_con_tax_amount: raw }))
                       }}
                       placeholder="例: 800,000"
@@ -1441,7 +1441,7 @@ function MonthlyContent() {
                       type="text" inputMode="numeric"
                       value={settleForm[key] ? parseInt(settleForm[key].replace(/[^0-9]/g, '') || '0', 10).toLocaleString('ja-JP') : ''}
                       onChange={e => {
-                        const raw = e.target.value.replace(/[^0-9]/g, '')
+                        const raw = e.target.value.normalize('NFKC').replace(/[^0-9]/g, '')
                         setSettleForm(f => ({ ...f, [key]: raw }))
                       }}
                       placeholder="例: 600,000"
