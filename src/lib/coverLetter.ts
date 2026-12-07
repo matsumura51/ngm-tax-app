@@ -144,7 +144,8 @@ function normalDoc(d: CoverData): Paragraph[] {
   return [
     para(warekiDate(d.date), { align: 'right' }),
     ...blank(1),
-    ...recipientLines(d).map(l => para([run(l, { size: 14, underline: true })], { after: 2 })),
+    // 下線は一番下の行（敬称の行）だけ
+    ...recipientLines(d).map((l, i, a) => para([run(l, { size: 14, underline: i === a.length - 1 })], { after: 2 })),
     ...blank(1),
     ...senderBlock(d),
     ...letterBody(d),
