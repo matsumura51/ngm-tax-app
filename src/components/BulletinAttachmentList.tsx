@@ -23,15 +23,24 @@ export default function BulletinAttachmentList({ attachments }: { attachments: B
   if (!attachments.length) return null
 
   async function open(att: BulletinAttachment, download: boolean) {
-    // 先に空のタブを開いておく（後から開くとポップアップが止められるため）
-    const w = download ? null : window.open('', '_blank')
-    const { data, error } = await createClient().storage.from('attachments')
-      .createSignedUrl(att.file_path, 60, download ? { download: att.file_name } : undefined)
-    if (error || !data) { w?.close(); alert('ファイルを開けませんでした: ' + (error?.message || '')); return }
-    if (w) { w.location.href = data.signedUrl; return }
+    const isPdf = att.file_name.toLowerCase().endsWith('.pdf')
+    // PDF を見るとき：新しいタブで表示（先に空のタブを開く。後から開くとポップアップが止められるため）
+    if (!download && isPdf) {
+      const w = window.open('', '_blank')
+      const { data, error } = await createClient().storage.from('attachments').createSignedUrl(att.file_path, 60)
+      if (error || !data) { w?.close(); alert('ファイルを開けませんでした: ' + (error?.message || '')); return }
+      if (w) w.location.href = data.signedUrl
+      return
+    }
+    // 保存するとき：いったん読み込んでから元のファイル名を付けて保存（保存先の名前は日本語を記号にしたものなので使わない）
+    const { data, error } = await createClient().storage.from('attachments').download(att.file_path)
+    if (error || !data) { alert('ダウンロードできませんでした: ' + (error?.message || '')); return }
+    const url = URL.createObjectURL(data)
     const a = document.createElement('a')
-    a.href = data.signedUrl
+    a.href = url
+    a.download = att.file_name
     document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   return (
