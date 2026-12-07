@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase'
-import { Plus, ChevronDown, ChevronUp, CheckCircle, Clock, Users, Paperclip, Download, X } from 'lucide-react'
+import { Plus, ChevronDown, ChevronUp, CheckCircle, Clock, Users, Paperclip, X } from 'lucide-react'
 import { setUnsavedChanges, useUnsavedGuard } from '@/lib/unsavedGuard'
 import { bulletinTargets } from '@/lib/bulletinTarget'
 import { useFileDrop } from '@/lib/useFileDrop'
+import BulletinAttachmentList, { BulletinAttachment, formatSize } from '@/components/BulletinAttachmentList'
 
 interface Bulletin {
   id: string
@@ -16,22 +17,7 @@ interface Bulletin {
   post_date: string | null
 }
 
-interface BulletinAttachment {
-  id: string
-  bulletin_id: string
-  file_name: string
-  file_path: string
-  file_size: number | null
-}
-
 const ATTACHMENT_ACCEPT = '.xlsx,.xls,.docx,.doc,.pdf'
-
-function formatSize(bytes: number | null) {
-  if (!bytes) return ''
-  if (bytes < 1024) return `${bytes}B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)}MB`
-}
 
 interface BulletinRead {
   bulletin_id: string
@@ -135,13 +121,6 @@ export default function BulletinsPage() {
     await supabase.storage.from('attachments').remove([att.file_path])
     await supabase.from('bulletin_attachments').delete().eq('id', att.id)
     await load()
-  }
-
-  async function downloadAttachment(att: BulletinAttachment) {
-    const supabase = createClient()
-    const { data, error } = await supabase.storage.from('attachments').createSignedUrl(att.file_path, 60)
-    if (error || !data) { alert('ダウンロードエラー'); return }
-    window.open(data.signedUrl, '_blank')
   }
 
   function readsFor(bulletinId: string) {
@@ -412,18 +391,7 @@ export default function BulletinsPage() {
                             {b.content && (
                               <p className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{b.content}</p>
                             )}
-                            {attachmentsFor(b.id).length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-1.5">
-                                {attachmentsFor(b.id).map(att => (
-                                  <button key={att.id} onClick={() => downloadAttachment(att)}
-                                    className="flex items-center gap-1 text-xs bg-gray-50 hover:bg-gray-100 text-gray-600 border border-gray-200 px-2 py-1 rounded-lg">
-                                    <Paperclip size={11} className="text-gray-400" />
-                                    {att.file_name}
-                                    <Download size={11} className="text-gray-400" />
-                                  </button>
-                                ))}
-                              </div>
-                            )}
+                            <BulletinAttachmentList attachments={attachmentsFor(b.id)} />
                           </div>
                           {!myRead && (
                             <button onClick={() => confirmRead(b.id)}
@@ -585,18 +553,7 @@ export default function BulletinsPage() {
                             {b.content && (
                               <p className="text-sm text-gray-600 whitespace-pre-wrap leading-relaxed">{b.content}</p>
                             )}
-                            {attachmentsFor(b.id).length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-1.5">
-                                {attachmentsFor(b.id).map(att => (
-                                  <button key={att.id} onClick={() => downloadAttachment(att)}
-                                    className="flex items-center gap-1 text-xs bg-gray-50 hover:bg-gray-100 text-gray-600 border border-gray-200 px-2 py-1 rounded-lg">
-                                    <Paperclip size={11} className="text-gray-400" />
-                                    {att.file_name}
-                                    <Download size={11} className="text-gray-400" />
-                                  </button>
-                                ))}
-                              </div>
-                            )}
+                            <BulletinAttachmentList attachments={attachmentsFor(b.id)} />
                           </div>
                         </div>
                         <div className="mt-2 flex items-center justify-end">

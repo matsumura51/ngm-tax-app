@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { bulletinTargets } from '@/lib/bulletinTarget'
+import BulletinAttachmentList, { BulletinAttachment } from '@/components/BulletinAttachmentList'
 import { staffKey } from '@/lib/staffName'
 import { Users, ClipboardList, FileText, Calendar, Plus, AlertCircle, Clock, ListChecks, HardDrive } from 'lucide-react'
 
@@ -148,6 +149,7 @@ interface DashBulletin {
   post_date: string | null
   read_count: number
   is_read_by_me: boolean
+  attachments: BulletinAttachment[]
 }
 
 export default function DashboardPage() {
@@ -274,10 +276,11 @@ export default function DashboardPage() {
       const { data: u } = await supabase.from('users').select('name').eq('id', myId).maybeSingle()
       setCurrentUserName(u?.name || '')
     }
-    const [{ data: bData }, { data: rData }, { data: uData }] = await Promise.all([
+    const [{ data: bData }, { data: rData }, { data: uData }, { data: aData }] = await Promise.all([
       supabase.from('bulletins').select('*').order('created_at', { ascending: false }),
       supabase.from('bulletin_reads').select('bulletin_id, user_id, user_name'),
       supabase.from('users').select('id, name, hire_date').is('leave_date', null),
+      supabase.from('bulletin_attachments').select('id, bulletin_id, file_name, file_path, file_size').order('created_at'),
     ])
     // 坂倉を確認対象から除外
     const filteredUsers = (uData || []).filter((u: { id: string; name: string }) =>
@@ -296,6 +299,7 @@ export default function DashboardPage() {
         id: b.id, title: b.title, content: b.content, created_by: b.created_by, created_at: b.created_at, post_date: b.post_date ?? null,
         read_count: bReads.length,
         is_read_by_me: bReads.some(r => r.user_id === myId),
+        attachments: ((aData || []) as BulletinAttachment[]).filter(a => a.bulletin_id === b.id),
       }
     })
     // 全対象ユーザーが確認済みのものはダッシュボードに表示しない（入社日より前の掲示板はその人を対象外）
@@ -1011,6 +1015,7 @@ export default function DashboardPage() {
                     {b.content && (
                       <p className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed mb-2">{b.content}</p>
                     )}
+                    {b.attachments.length > 0 && <div className="mb-2 -mt-1"><BulletinAttachmentList attachments={b.attachments} /></div>}
                     {(() => {
                       const targets = bulletinTargets(activeUsers, b)
                       const total = targets.length
