@@ -58,3 +58,38 @@ export function splitAddressLine(t: string | null | undefined): [string, string]
   const m = s.match(/^(\S+)[\s　]+(.+)$/)
   return m ? [m[1], m[2].trim()] : [s, '']
 }
+
+export type SendLinesClient = {
+  name?: string | null; entity_type?: string | null
+  send_recipient?: string | null; send_recipient2?: string | null; send_recipient3?: string | null; send_honorific?: string | null
+  send_address?: string | null; send_address2?: string | null; send_address3?: string | null; send_postal_code?: string | null
+  address?: string | null; postal_code?: string | null
+}
+
+// 送付状に使う宛先の行（敬称なし）と敬称。2行に分ける前の書き方（1つの欄に「〇〇株式会社　代表取締役〇〇様」）にも対応
+export function clientRecipient(c: SendLinesClient): { lines: string[]; honorific: string } {
+  let honorific = sendHonorific(c)
+  if (!c.send_recipient2 && !c.send_recipient3 && c.send_recipient?.trim()) {
+    const [r, h] = splitTrailingHonorific(c.send_recipient)
+    if (h && !c.send_honorific) honorific = h
+    return { lines: splitRecipient(r).filter(Boolean), honorific }
+  }
+  const lines = [c.send_recipient, c.send_recipient2, c.send_recipient3].map(l => (l || '').trim()).filter(Boolean)
+  return { lines: lines.length ? lines : [(c.name || '').trim()], honorific }
+}
+
+// 送付状に使う郵便番号と住所の行。送付先が空なら連絡先の住所
+export function clientAddress(c: SendLinesClient): { postal: string; lines: string[] } {
+  const useSend = !!(c.send_address || c.send_postal_code)
+  if (!useSend) return { postal: c.postal_code || '', lines: splitAddressLine(c.address).filter(Boolean) }
+  const lines = (c.send_address2 || c.send_address3)
+    ? [c.send_address, c.send_address2, c.send_address3].map(l => (l || '').trim()).filter(Boolean)
+    : splitAddressLine(c.send_address).filter(Boolean)
+  return { postal: c.send_postal_code || '', lines }
+}
+
+// 各行の上限：最後の行だけ敬称を含めて数える
+export function lineMaxes(values: (string | null | undefined)[], honorific: string): number[] {
+  const last = Math.max(0, ...values.map((v, i) => (v || '').trim() ? i : 0))
+  return values.map((_, i) => i === last ? lastLineMax(honorific) : SEND_LINE_MAX)
+}

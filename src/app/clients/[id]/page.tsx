@@ -10,8 +10,8 @@ import * as XLSX from 'xlsx'
 import PaymentReportTab from './PaymentReportTab'
 import WithholdingTaxTab from './WithholdingTaxTab'
 import CoverLetterMaker from '@/components/CoverLetterMaker'
-import LimitedInput from '@/components/LimitedInput'
-import { SEND_HONORIFICS, SEND_LINE_MAX, lastLineMax, sendHonorific, sendRecipientLines } from '@/lib/sendLines'
+import SendLineGroup from '@/components/SendLineGroup'
+import { SEND_HONORIFICS, lineMaxes, sendHonorific, clientRecipient } from '@/lib/sendLines'
 import CoverLetterLogs from '@/components/CoverLetterLogs'
 import StaffSelect from '@/components/StaffSelect'
 import { ClientChangeLog, diffClient, writeClientChangeLogs } from '@/lib/clientChangeLog'
@@ -704,21 +704,17 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                   {SEND_HONORIFICS.map(h => <option key={h.value} value={h.value}>{h.label}</option>)}
                 </select>
               </F>
-              <F label="送付先宛先（1行目：会社名）" cn="col-span-2" limitNote="※19文字まで">
-                <LimitedInput className={ic} max={form.send_recipient2 ? SEND_LINE_MAX : lastLineMax(sendHonorific(form))} value={form.send_recipient || ''} onChange={v => set('send_recipient', v)} placeholder="株式会社〇〇" />
-              </F>
-              <F label="送付先宛先（2行目：役職・氏名）" cn="col-span-2" limitNote="※19文字まで">
-                <LimitedInput className={ic} max={lastLineMax(sendHonorific(form))} value={form.send_recipient2 || ''} onChange={v => set('send_recipient2', v)} placeholder="代表取締役〇〇" />
-              </F>
-              <F label="送付先住所（1行目）" cn="col-span-2" limitNote="※19文字まで">
-                <LimitedInput className={ic} max={SEND_LINE_MAX} value={form.send_address || ''} onChange={v => set('send_address', v)} />
-              </F>
-              <F label="送付先住所（2行目：ビル名など）" cn="col-span-2" limitNote="※19文字まで">
-                <LimitedInput className={ic} max={SEND_LINE_MAX} value={form.send_address2 || ''} onChange={v => set('send_address2', v)} />
-              </F>
+              <SendLineGroup title="送付先宛先" hints={['会社名', '役職・氏名', '']} className={ic}
+                values={[form.send_recipient, form.send_recipient2, form.send_recipient3]}
+                maxes={lineMaxes([form.send_recipient, form.send_recipient2, form.send_recipient3], sendHonorific(form))}
+                onChange={(i, v) => set((['send_recipient', 'send_recipient2', 'send_recipient3'] as const)[i], v)} />
+              <SendLineGroup title="送付先住所" hints={['番地まで', 'ビル名など', '']} className={ic}
+                values={[form.send_address, form.send_address2, form.send_address3]}
+                maxes={lineMaxes([form.send_address, form.send_address2, form.send_address3], '')}
+                onChange={(i, v) => set((['send_address', 'send_address2', 'send_address3'] as const)[i], v)} />
               <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">
-                窓付き封筒・決算のお知らせの送付状に、この2行ずつがそのまま入ります。各行19文字まで（敬称は最後の行に「　様」の3文字として数えます）。宛先が空なら顧客名を使います。
-                <span className="ml-1 font-normal">印刷イメージ：{sendRecipientLines(form).map((l, i, a) => i === a.length - 1 && sendHonorific(form) ? l + '　' + sendHonorific(form) : l).join(' ／ ')}</span>
+                窓付き封筒・決算のお知らせの送付状に、この行がそのまま入ります（宛先・住所それぞれ3行まで）。各行19文字まで（敬称は最後の行に「　様」の3文字として数えます）。宛先が空なら顧客名を使います。
+                <span className="ml-1 font-normal">印刷イメージ：{(() => { const r = clientRecipient(form); return r.lines.map((l, i, a) => i === a.length - 1 && r.honorific ? l + '　' + r.honorific : l).join(' ／ ') })()}</span>
               </div>
             </div>
           </Section>

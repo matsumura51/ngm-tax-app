@@ -9,8 +9,8 @@ import { ChevronLeft, Plus, Trash2 } from 'lucide-react'
 import { Director, ClientDocument } from '@/lib/types'
 import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/unsavedGuard'
 import StaffSelect from '@/components/StaffSelect'
-import LimitedInput from '@/components/LimitedInput'
-import { SEND_HONORIFICS, SEND_LINE_MAX, lastLineMax, sendHonorific } from '@/lib/sendLines'
+import SendLineGroup from '@/components/SendLineGroup'
+import { SEND_HONORIFICS, lineMaxes, sendHonorific } from '@/lib/sendLines'
 
 const WITHHOLDING_TAX_OPTIONS = ['納特', '毎月', '不要']
 const CONTRACT_STATUS_OPTIONS = ['契約中', '契約終了', '見込み', '休止']
@@ -34,7 +34,7 @@ type FormState = {
   client_department: string; client_contact: string; website: string
   email: string; postal_code: string; address: string; phone: string; fax: string
   send_postal_code: string; send_address: string; send_tel: string; send_recipient: string
-  send_recipient2: string; send_honorific: string; send_address2: string
+  send_recipient2: string; send_honorific: string; send_address2: string; send_recipient3: string; send_address3: string
   contact_notes: string; capital: string; tax_office: string
   blue_white_type: string; director_changed: string
   primary_staff: string; sub_staff: string; manager: string; notes: string
@@ -46,7 +46,7 @@ const INIT: FormState = {
   year_end_adjustment: '', notification_send: '', jumin_tax: '', representative: '', honorific: '',
   representative_title: '', employee_count: '', invoice_number: '', client_department: '',
   client_contact: '', website: '', email: '', postal_code: '', address: '', phone: '', fax: '',
-  send_postal_code: '', send_address: '', send_tel: '', send_recipient: '', send_recipient2: '', send_honorific: '', send_address2: '', contact_notes: '',
+  send_postal_code: '', send_address: '', send_tel: '', send_recipient: '', send_recipient2: '', send_honorific: '', send_address2: '', send_recipient3: '', send_address3: '', contact_notes: '',
   capital: '', tax_office: '', blue_white_type: '', director_changed: '',
   primary_staff: '', sub_staff: '', manager: '', notes: '',
 }
@@ -121,7 +121,7 @@ export default function ClientNewPage() {
       capital: form.capital ? parseInt(form.capital) : null,
       contract_start_date: form.contract_start_date || null,
       contract_end_date: form.contract_end_date || null,
-      send_recipient2: form.send_recipient2 || null, send_honorific: form.send_honorific || null, send_address2: form.send_address2 || null,
+      send_recipient2: form.send_recipient2 || null, send_honorific: form.send_honorific || null, send_address2: form.send_address2 || null, send_recipient3: form.send_recipient3 || null, send_address3: form.send_address3 || null,
       directors,
       documents,
     }).select().single()
@@ -301,21 +301,15 @@ export default function ClientNewPage() {
                 {SEND_HONORIFICS.map(h => <option key={h.value} value={h.value}>{h.label}</option>)}
               </select>
             </F>
-            <F label="送付先宛先（1行目：会社名）" required cn="col-span-2" limitNote="※19文字まで">
-              <LimitedInput className={errors.send_recipient ? icReq : ic} max={form.send_recipient2 ? SEND_LINE_MAX : lastLineMax(sendHonorific(form))} value={form.send_recipient} onChange={v => set('send_recipient', v)} placeholder="株式会社〇〇" />
-              {errors.send_recipient && <p className="text-xs text-red-500 mt-0.5">{errors.send_recipient}</p>}
-            </F>
-            <F label="送付先宛先（2行目：役職・氏名）" cn="col-span-2" limitNote="※19文字まで">
-              <LimitedInput className={ic} max={lastLineMax(sendHonorific(form))} value={form.send_recipient2} onChange={v => set('send_recipient2', v)} placeholder="代表取締役〇〇" />
-            </F>
-            <F label="送付先住所（1行目）" required cn="col-span-2" limitNote="※19文字まで">
-              <LimitedInput className={errors.send_address ? icReq : ic} max={SEND_LINE_MAX} value={form.send_address} onChange={v => set('send_address', v)} />
-              {errors.send_address && <p className="text-xs text-red-500 mt-0.5">{errors.send_address}</p>}
-            </F>
-            <F label="送付先住所（2行目：ビル名など）" cn="col-span-2" limitNote="※19文字まで">
-              <LimitedInput className={ic} max={SEND_LINE_MAX} value={form.send_address2} onChange={v => set('send_address2', v)} />
-            </F>
-            <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">各行19文字まで（敬称は宛先の最後の行に「　様」の3文字として数えます）</div>
+            <SendLineGroup title="送付先宛先" hints={['会社名', '役職・氏名', '']} className={ic} errorClassName={icReq} required error={errors.send_recipient}
+              values={[form.send_recipient, form.send_recipient2, form.send_recipient3]}
+              maxes={lineMaxes([form.send_recipient, form.send_recipient2, form.send_recipient3], sendHonorific(form))}
+              onChange={(i, v) => set((['send_recipient', 'send_recipient2', 'send_recipient3'] as const)[i], v)} />
+            <SendLineGroup title="送付先住所" hints={['番地まで', 'ビル名など', '']} className={ic} errorClassName={icReq} required error={errors.send_address}
+              values={[form.send_address, form.send_address2, form.send_address3]}
+              maxes={lineMaxes([form.send_address, form.send_address2, form.send_address3], '')}
+              onChange={(i, v) => set((['send_address', 'send_address2', 'send_address3'] as const)[i], v)} />
+            <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">宛先・住所それぞれ3行まで。各行19文字まで（敬称は宛先の最後の行に「　様」の3文字として数えます）</div>
           </div>
         </Section>
 

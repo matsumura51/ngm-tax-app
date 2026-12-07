@@ -33,6 +33,7 @@ export interface CoverData {
   postalCode: string
   address1: string
   address2: string
+  address3: string
   faxNo: string
   telNo: string
   sender: string          // 差出人（ログインしている人）
@@ -156,16 +157,20 @@ function windowDoc(d: CoverData): Paragraph[] {
   const indent = Math.max(0, d.windowLeft - MARGIN_LR)
   const first = Math.max(0, d.windowTop - PAGE_TOP)
   const zip = d.postalCode.trim().replace(/^〒/, '')
+  const addrLines = [d.address1, d.address2, d.address3 || ''].map(l => l.trim()).filter(Boolean)
+  const recLines = recipientLines(d)
+  // 〒・住所・宛名の合計が6行以上なら、窓からはみ出さないよう少し小さくする
+  const small = 1 + addrLines.length + recLines.length >= 6
+  const aSize = small ? 10 : 11, rSize = small ? 12 : 14
   const addr: Paragraph[] = [
     // 1行目の前に空きを入れて、窓の位置に合わせる
     new Paragraph({
-      children: [run(zip ? `〒${zip}` : '', { size: 11 })],
+      children: [run(zip ? `〒${zip}` : '', { size: aSize })],
       indent: { left: mm(indent) },
       spacing: { before: Math.round(mm(first)) },
     }),
-    para(d.address1.trim(), { indentMm: indent, size: 11 }),
-    para(d.address2.trim(), { indentMm: indent, size: 11 }),
-    ...recipientLines(d).map((l, i) => para([run(l, { size: 14 })], { indentMm: indent, before: i === 0 ? 6 : 0 })),
+    ...addrLines.map(l => para(l, { indentMm: indent, size: aSize })),
+    ...recLines.map((l, i) => para([run(l, { size: rSize })], { indentMm: indent, before: i === 0 ? 6 : 0 })),
   ]
   return [
     ...addr,

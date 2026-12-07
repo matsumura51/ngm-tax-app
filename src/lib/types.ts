@@ -54,6 +54,8 @@ export interface Client {
   send_recipient2?: string | null    // 宛先2行目（役職・氏名）
   send_honorific?: string | null     // 御中／様／なし（空＝自動）
   send_address2?: string | null      // 住所2行目（ビル名など）
+  send_recipient3?: string | null    // 宛先3行目
+  send_address3?: string | null      // 住所3行目
   // その他
   contact_notes: string | null
   capital: number | null

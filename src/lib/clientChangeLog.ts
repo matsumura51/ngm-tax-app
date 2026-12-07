@@ -15,7 +15,7 @@ export const CLIENT_FIELD_LABELS: Record<string, string> = {
   representative: '代表者名', honorific: '敬称', representative_title: '役職名', employee_count: '従業員数',
   invoice_number: 'インボイス番号', client_department: '部署名', client_contact: '顧客担当者名', website: 'ホームページ',
   postal_code: '郵便番号', address: '住所', phone: 'TEL', fax: 'FAX', email: 'メールアドレス',
-  send_postal_code: '送付先郵便番号', send_address: '送付先住所', send_tel: '送付先TEL', send_recipient: '送付先宛先', send_recipient2: '送付先宛先（2行目）', send_honorific: '送付先敬称', send_address2: '送付先住所（2行目）',
+  send_postal_code: '送付先郵便番号', send_address: '送付先住所', send_tel: '送付先TEL', send_recipient: '送付先宛先', send_recipient2: '送付先宛先（2行目）', send_honorific: '送付先敬称', send_address2: '送付先住所（2行目）', send_recipient3: '送付先宛先（3行目）', send_address3: '送付先住所（3行目）',
   capital: '資本金', tax_office: '管轄税務署名', blue_white_type: '青白区分', director_changed: '役員変更',
   contact_notes: '連絡・注意事項', notes: '備考',
   primary_staff: '主担当', sub_staff: '副担当', manager: '所長/責任者',

@@ -8,7 +8,7 @@ import {
   COVER_KINDS, FAX_CHECKS, CoverData, CoverItem, CoverKind, CoverPartner,
   buildCoverDocx, downloadBlob, recipientWithHonorific, safeFileName,
 } from '@/lib/coverLetter'
-import { sendHonorific, sendRecipientLines, splitAddressLine, splitRecipient, splitTrailingHonorific } from '@/lib/sendLines'
+import { clientAddress, clientRecipient } from '@/lib/sendLines'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const lc = 'block text-xs font-medium text-gray-500 mb-1'
@@ -17,32 +17,23 @@ export type CoverClient = {
   id: string; code: string; name: string; entity_type: string | null
   send_postal_code: string | null; send_address: string | null; send_tel: string | null; send_recipient: string | null
   send_recipient2?: string | null; send_honorific?: string | null; send_address2?: string | null
+  send_recipient3?: string | null; send_address3?: string | null
   postal_code: string | null; address: string | null; phone: string | null; fax: string | null
 }
-export const COVER_CLIENT_COLS = 'id, code, name, entity_type, send_postal_code, send_address, send_address2, send_tel, send_recipient, send_recipient2, send_honorific, postal_code, address, phone, fax'
+export const COVER_CLIENT_COLS = 'id, code, name, entity_type, send_postal_code, send_address, send_address2, send_address3, send_tel, send_recipient, send_recipient2, send_recipient3, send_honorific, postal_code, address, phone, fax'
 
 const todayJst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)
 const WINDOW_POS_KEY = 'coverLetter_windowPos'
 const HONORIFICS = ['御中', '様', '']
 
-// 顧客カルテの送付先（宛先1・2行目・敬称、住所1・2行目）から。送付先が空なら連絡先の住所・顧客名
+// 顧客カルテの送付先（宛先・住所それぞれ3行まで・敬称）から。送付先が空なら連絡先の住所・顧客名
 function fromClient(c: CoverClient): Partial<CoverData> {
+  const r = clientRecipient(c), a = clientAddress(c)
   const useSend = !!(c.send_address || c.send_postal_code)
-  let lines = sendRecipientLines(c), honorific = sendHonorific(c)
-  // 2行に分ける前の書き方（「〇〇株式会社　代表取締役〇〇様」が1つの欄）にも対応
-  if (!c.send_recipient2 && c.send_recipient?.trim()) {
-    const [r, h] = splitTrailingHonorific(c.send_recipient)
-    const [r1, r2] = splitRecipient(r)
-    lines = [r1, r2].filter(Boolean)
-    if (h && !c.send_honorific) honorific = h
-  }
-  const [a1, a2] = useSend
-    ? (c.send_address2 ? [c.send_address || '', c.send_address2] : splitAddressLine(c.send_address))
-    : splitAddressLine(c.address)
   return {
-    recipient: lines.join('\n'), honorific,
-    postalCode: (useSend ? c.send_postal_code : c.postal_code) || '',
-    address1: a1, address2: a2,
+    recipient: r.lines.join('\n'), honorific: r.honorific,
+    postalCode: a.postal,
+    address1: a.lines[0] || '', address2: a.lines[1] || '', address3: a.lines.slice(2).join('　'),
     telNo: (useSend && c.send_tel) || c.phone || '',
     faxNo: c.fax || '',
   }
@@ -51,7 +42,7 @@ function fromClient(c: CoverClient): Partial<CoverData> {
 function fromPartner(p: CoverPartner): Partial<CoverData> {
   return {
     recipient: p.name, honorific: p.honorific ?? '御中',
-    postalCode: p.postal_code || '', address1: p.address1 || '', address2: p.address2 || '',
+    postalCode: p.postal_code || '', address1: p.address1 || '', address2: p.address2 || '', address3: '',
     telNo: p.tel || '', faxNo: p.fax || '',
   }
 }
@@ -70,7 +61,7 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
   const [partnerQuery, setPartnerQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [d, setD] = useState<CoverData>({
-    kind: 'normal', date: todayJst(), recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '',
+    kind: 'normal', date: todayJst(), recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '', address3: '',
     faxNo: '', telNo: '', sender: '', subject: '', pages: '', checks: ['ご確認ください'], items: [{ name: '', qty: '1' }],
     note: '', windowTop: 20, windowLeft: 25,
   })
@@ -115,7 +106,7 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
   }
   function changeDest(v: Dest) {
     setDest(v); setClientId(fixedClient?.id ?? null); setPartnerId(null)
-    if (v === 'manual') setD(x => ({ ...x, recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '', telNo: '', faxNo: '' }))
+    if (v === 'manual') setD(x => ({ ...x, recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '', address3: '', telNo: '', faxNo: '' }))
   }
 
   const selectedClient = fixedClient || clients.find(c => c.id === clientId) || null
@@ -247,8 +238,8 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
       <div className="grid grid-cols-6 gap-3">
         <div className="col-span-4">
           <label className={lc}>宛先 <span className="text-red-500">*</span></label>
-          <textarea className={ic + ' resize-none leading-snug'} rows={2} value={d.recipient} onChange={e => set('recipient', e.target.value)} placeholder={'株式会社〇〇\n代表取締役〇〇'} />
-          <div className="text-[11px] text-gray-400 mt-0.5">Enterで改行すると2行になります。敬称は最後の行に付きます</div>
+          <textarea className={ic + ' resize-none leading-snug'} rows={3} value={d.recipient} onChange={e => set('recipient', e.target.value)} placeholder={'株式会社〇〇\n代表取締役〇〇'} />
+          <div className="text-[11px] text-gray-400 mt-0.5">Enterで改行すると行が分かれます（3行まで）。敬称は最後の行に付きます</div>
         </div>
         <div>
           <label className={lc}>敬称</label>
@@ -272,9 +263,13 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
             <label className={lc}>住所（1行目）</label>
             <input className={ic} value={d.address1} onChange={e => set('address1', e.target.value)} />
           </div>
-          <div className="col-span-6">
+          <div className="col-span-3">
             <label className={lc}>住所（2行目：ビル名など）</label>
             <input className={ic} value={d.address2} onChange={e => set('address2', e.target.value)} />
+          </div>
+          <div className="col-span-3">
+            <label className={lc}>住所（3行目）</label>
+            <input className={ic} value={d.address3} onChange={e => set('address3', e.target.value)} />
           </div>
         </div>
       )}
