@@ -28,7 +28,7 @@ export interface CoverItem { name: string; qty: string }
 export interface CoverData {
   kind: CoverKind
   date: string            // YYYY-MM-DD
-  recipient: string       // 宛先（会社名・氏名）
+  recipient: string       // 宛先（会社名・氏名）。改行で2行にできる
   honorific: string       // 御中・様・空
   postalCode: string
   address1: string
@@ -46,8 +46,15 @@ export interface CoverData {
   windowLeft: number
 }
 
-export const recipientWithHonorific = (d: Pick<CoverData, 'recipient' | 'honorific'>) =>
-  `${d.recipient.trim()}${d.honorific ? '　' + d.honorific : ''}`
+// 宛先の行（最後の行に敬称を付ける）
+export function recipientLines(d: Pick<CoverData, 'recipient' | 'honorific'>): string[] {
+  const lines = d.recipient.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  if (lines.length === 0) lines.push('')
+  if (d.honorific) lines[lines.length - 1] += '　' + d.honorific
+  return lines
+}
+// 1行にしたもの（送付ログ用）
+export const recipientWithHonorific = (d: Pick<CoverData, 'recipient' | 'honorific'>) => recipientLines(d).join('　')
 
 // 令和8年12月7日
 export function warekiDate(ymd: string): string {
@@ -136,7 +143,7 @@ function normalDoc(d: CoverData): Paragraph[] {
   return [
     para(warekiDate(d.date), { align: 'right' }),
     ...blank(1),
-    para([run(recipientWithHonorific(d), { size: 14, underline: true })]),
+    ...recipientLines(d).map(l => para([run(l, { size: 14, underline: true })], { after: 2 })),
     ...blank(1),
     ...senderBlock(d),
     ...letterBody(d),
@@ -158,7 +165,7 @@ function windowDoc(d: CoverData): Paragraph[] {
     }),
     para(d.address1.trim(), { indentMm: indent, size: 11 }),
     para(d.address2.trim(), { indentMm: indent, size: 11 }),
-    para([run(recipientWithHonorific(d), { size: 14 })], { indentMm: indent, before: 6 }),
+    ...recipientLines(d).map((l, i) => para([run(l, { size: 14 })], { indentMm: indent, before: i === 0 ? 6 : 0 })),
   ]
   return [
     ...addr,
@@ -172,9 +179,9 @@ function windowDoc(d: CoverData): Paragraph[] {
 // FAX送付状
 const BORDER = { style: BorderStyle.SINGLE, size: 6, color: '000000' }
 const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }
-function cell(text: string | Paragraph[], wMm: number, o: { shade?: boolean; bold?: boolean } = {}) {
+function cell(text: string | string[], wMm: number, o: { shade?: boolean; bold?: boolean } = {}) {
   return new TableCell({
-    children: typeof text === 'string' ? [para(text, { font: GOTHIC, size: 10.5, bold: o.bold })] : text,
+    children: (Array.isArray(text) ? text : [text]).map(t => para(t, { font: GOTHIC, size: 10.5, bold: o.bold })),
     width: { size: mm(wMm), type: WidthType.DXA },
     verticalAlign: VerticalAlign.CENTER,
     shading: o.shade ? { fill: 'E7E6E6' } : undefined,
@@ -184,7 +191,7 @@ function cell(text: string | Paragraph[], wMm: number, o: { shade?: boolean; bol
 }
 function faxDoc(d: CoverData): (Paragraph | Table)[] {
   const L = 25, V = CONTENT_W / 2 - L
-  const row = (a: string, av: string, b: string, bv: string) => new TableRow({
+  const row = (a: string, av: string | string[], b: string, bv: string) => new TableRow({
     children: [cell(a, L, { shade: true }), cell(av, V), cell(b, L, { shade: true }), cell(bv, V)],
   })
   const header = new Table({
@@ -215,7 +222,7 @@ function faxDoc(d: CoverData): (Paragraph | Table)[] {
     width: { size: mm(CONTENT_W), type: WidthType.DXA },
     columnWidths: [mm(L), mm(V), mm(L), mm(V)],
     rows: [
-      row('送付先', recipientWithHonorific(d), '発信元', d.sender),
+      row('送付先', recipientLines(d), '発信元', d.sender),
       row('FAX番号', d.faxNo, '送付枚数', `${d.pages.trim() || '　'}枚（本状を含む）`),
       row('電話番号', d.telNo, '日付', warekiDate(d.date)),
       new TableRow({ children: [cell('件名', L, { shade: true }), new TableCell({

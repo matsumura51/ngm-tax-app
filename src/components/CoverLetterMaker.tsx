@@ -23,6 +23,9 @@ const todayJst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slic
 const WINDOW_POS_KEY = 'coverLetter_windowPos'
 const HONORIFICS = ['御中', '様', '']
 
+// 「〇〇株式会社　代表取締役〇〇」→ 最初の空白で2行に分ける（空白が無ければ1行のまま）
+const breakFirstSpace = (s: string) => s.trim().replace(/[\s　]+/, '\n')
+
 // 宛先の文字の最後に敬称が付いていれば分ける
 function splitHonorific(s: string): [string, string] {
   const t = s.trim()
@@ -36,7 +39,7 @@ function fromClient(c: CoverClient): Partial<CoverData> {
   let recipient = c.name, honorific = (c.entity_type || '').includes('個人') ? '様' : '御中'
   if (c.send_recipient?.trim()) {
     const [r, h] = splitHonorific(c.send_recipient)
-    recipient = r
+    recipient = breakFirstSpace(r)
     honorific = h || ''
   }
   return {
@@ -247,7 +250,8 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
       <div className="grid grid-cols-6 gap-3">
         <div className="col-span-4">
           <label className={lc}>宛先 <span className="text-red-500">*</span></label>
-          <input className={ic} value={d.recipient} onChange={e => set('recipient', e.target.value)} placeholder="株式会社〇〇　〇〇部" />
+          <textarea className={ic + ' resize-none leading-snug'} rows={2} value={d.recipient} onChange={e => set('recipient', e.target.value)} placeholder={'株式会社〇〇\n代表取締役〇〇'} />
+          <div className="text-[11px] text-gray-400 mt-0.5">Enterで改行すると2行になります。敬称は最後の行に付きます</div>
         </div>
         <div>
           <label className={lc}>敬称</label>
