@@ -704,21 +704,21 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                   {SEND_HONORIFICS.map(h => <option key={h.value} value={h.value}>{h.label}</option>)}
                 </select>
               </F>
-              <F label="送付先宛先（1行目：会社名）" cn="col-span-2">
+              <F label="送付先宛先（1行目：会社名）" cn="col-span-2" limitNote="※19文字まで">
                 <LimitedInput className={ic} max={form.send_recipient2 ? SEND_LINE_MAX : lastLineMax(sendHonorific(form))} value={form.send_recipient || ''} onChange={v => set('send_recipient', v)} placeholder="株式会社〇〇" />
               </F>
-              <F label="送付先宛先（2行目：役職・氏名）" cn="col-span-2">
+              <F label="送付先宛先（2行目：役職・氏名）" cn="col-span-2" limitNote="※19文字まで">
                 <LimitedInput className={ic} max={lastLineMax(sendHonorific(form))} value={form.send_recipient2 || ''} onChange={v => set('send_recipient2', v)} placeholder="代表取締役〇〇" />
               </F>
-              <F label="送付先住所（1行目）" cn="col-span-2">
+              <F label="送付先住所（1行目）" cn="col-span-2" limitNote="※19文字まで">
                 <LimitedInput className={ic} max={SEND_LINE_MAX} value={form.send_address || ''} onChange={v => set('send_address', v)} />
               </F>
-              <F label="送付先住所（2行目：ビル名など）" cn="col-span-2">
+              <F label="送付先住所（2行目：ビル名など）" cn="col-span-2" limitNote="※19文字まで">
                 <LimitedInput className={ic} max={SEND_LINE_MAX} value={form.send_address2 || ''} onChange={v => set('send_address2', v)} />
               </F>
-              <div className="col-span-4 text-[11px] text-gray-400 -mt-2">
+              <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">
                 窓付き封筒・決算のお知らせの送付状に、この2行ずつがそのまま入ります。各行19文字まで（敬称は最後の行に「　様」の3文字として数えます）。宛先が空なら顧客名を使います。
-                <span className="ml-1">印刷イメージ：{sendRecipientLines(form).map((l, i, a) => i === a.length - 1 && sendHonorific(form) ? l + '　' + sendHonorific(form) : l).join(' ／ ')}</span>
+                <span className="ml-1 font-normal">印刷イメージ：{sendRecipientLines(form).map((l, i, a) => i === a.length - 1 && sendHonorific(form) ? l + '　' + sendHonorific(form) : l).join(' ／ ')}</span>
               </div>
             </div>
           </Section>
@@ -1434,11 +1434,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-function F({ label, children, cn = '', required = false, hasError = false }: { label: string; children: React.ReactNode; cn?: string; required?: boolean; hasError?: boolean }) {
+function F({ label, children, cn = '', required = false, hasError = false, limitNote }: { label: string; children: React.ReactNode; cn?: string; required?: boolean; hasError?: boolean; limitNote?: string }) {
   return (
     <div className={cn}>
-      <label className={`block text-xs font-medium mb-1 ${hasError ? 'text-red-600' : 'text-gray-500'}`}>
+      <label className={`block text-xs font-medium mb-1 ${hasError || limitNote ? 'text-red-600' : 'text-gray-500'}`}>
         {label}
+        {limitNote && <span className="ml-1 font-bold text-red-600">{limitNote}</span>}
         {required && <span className="ml-0.5 text-red-500">*</span>}
         {hasError && <span className="ml-1 text-red-500">（必須）</span>}
       </label>

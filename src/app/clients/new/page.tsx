@@ -301,21 +301,21 @@ export default function ClientNewPage() {
                 {SEND_HONORIFICS.map(h => <option key={h.value} value={h.value}>{h.label}</option>)}
               </select>
             </F>
-            <F label="送付先宛先（1行目：会社名）" required cn="col-span-2">
+            <F label="送付先宛先（1行目：会社名）" required cn="col-span-2" limitNote="※19文字まで">
               <LimitedInput className={errors.send_recipient ? icReq : ic} max={form.send_recipient2 ? SEND_LINE_MAX : lastLineMax(sendHonorific(form))} value={form.send_recipient} onChange={v => set('send_recipient', v)} placeholder="株式会社〇〇" />
               {errors.send_recipient && <p className="text-xs text-red-500 mt-0.5">{errors.send_recipient}</p>}
             </F>
-            <F label="送付先宛先（2行目：役職・氏名）" cn="col-span-2">
+            <F label="送付先宛先（2行目：役職・氏名）" cn="col-span-2" limitNote="※19文字まで">
               <LimitedInput className={ic} max={lastLineMax(sendHonorific(form))} value={form.send_recipient2} onChange={v => set('send_recipient2', v)} placeholder="代表取締役〇〇" />
             </F>
-            <F label="送付先住所（1行目）" required cn="col-span-2">
+            <F label="送付先住所（1行目）" required cn="col-span-2" limitNote="※19文字まで">
               <LimitedInput className={errors.send_address ? icReq : ic} max={SEND_LINE_MAX} value={form.send_address} onChange={v => set('send_address', v)} />
               {errors.send_address && <p className="text-xs text-red-500 mt-0.5">{errors.send_address}</p>}
             </F>
-            <F label="送付先住所（2行目：ビル名など）" cn="col-span-2">
+            <F label="送付先住所（2行目：ビル名など）" cn="col-span-2" limitNote="※19文字まで">
               <LimitedInput className={ic} max={SEND_LINE_MAX} value={form.send_address2} onChange={v => set('send_address2', v)} />
             </F>
-            <div className="col-span-4 text-[11px] text-gray-400 -mt-2">各行19文字まで（敬称は宛先の最後の行に「　様」の3文字として数えます）</div>
+            <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">各行19文字まで（敬称は宛先の最後の行に「　様」の3文字として数えます）</div>
           </div>
         </Section>
 
@@ -452,12 +452,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-function F({ label, children, cn = '', required = false }: { label: string; children: React.ReactNode; cn?: string; required?: boolean }) {
+function F({ label, children, cn = '', required = false, limitNote }: { label: string; children: React.ReactNode; cn?: string; required?: boolean; limitNote?: string }) {
   return (
     <div className={cn}>
-      <label className="block text-xs font-medium text-gray-500 mb-1">
+      <label className={`block text-xs font-medium mb-1 ${limitNote ? 'text-red-600' : 'text-gray-500'}`}>
         {label}
         {required && <span className="text-red-500 ml-0.5">*</span>}
+        {limitNote && <span className="ml-1 font-bold text-red-600">{limitNote}</span>}
       </label>
       {children}
     </div>

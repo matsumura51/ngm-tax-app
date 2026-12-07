@@ -306,7 +306,7 @@ export default function ClientCheckDetailPage({ params }: { params: Promise<{ id
           <label className="block text-xs font-medium text-gray-500 mb-1">
             {form.type === '処理方法' ? '処理方法・特殊対応の内容' : form.type === 'クレーム' ? 'クレーム内容' : '指摘内容'}
           </label>
-          <textarea className={ic + ' resize-none'} rows={6} value={form.content || ''}
+          <textarea className={ic + ' resize-y [field-sizing:content] min-h-[9rem]'} rows={6} value={form.content || ''}
             onChange={e => setForm(f => ({ ...f, content: e.target.value }))} />
         </div>
 
@@ -317,7 +317,7 @@ export default function ClientCheckDetailPage({ params }: { params: Promise<{ id
 
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">訂正メモ</label>
-          <textarea className={ic + ' resize-none'} rows={4} value={form.correction_note || ''}
+          <textarea className={ic + ' resize-y [field-sizing:content] min-h-[6rem]'} rows={4} value={form.correction_note || ''}
             onChange={e => setForm(f => ({ ...f, correction_note: e.target.value }))} placeholder="訂正内容・対応メモ" />
         </div>
 

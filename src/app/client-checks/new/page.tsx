@@ -189,7 +189,7 @@ function ClientCheckNewForm() {
           <label className="block text-xs font-medium text-gray-500 mb-1">
             {form.type === '処理方法' ? '処理方法・特殊対応の内容' : form.type === 'クレーム' ? 'クレーム内容' : '指摘内容'}
           </label>
-          <textarea className={ic + ' resize-none'} rows={5} value={form.content}
+          <textarea className={ic + ' resize-y [field-sizing:content] min-h-[8rem]'} rows={5} value={form.content}
             onChange={e => setForm(f => ({ ...f, content: e.target.value }))}
             placeholder={form.type === '処理方法' ? 'この顧客固有の特殊処理・注意事項を記入' : form.type === 'クレーム' ? 'クレームの内容・経緯を記入' : 'チェックして指摘した内容を記入'} />
         </div>
@@ -202,7 +202,7 @@ function ClientCheckNewForm() {
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">訂正メモ</label>
-              <textarea className={ic + ' resize-none'} rows={3} value={form.correction_note}
+              <textarea className={ic + ' resize-y [field-sizing:content] min-h-[5rem]'} rows={3} value={form.correction_note}
                 onChange={e => setForm(f => ({ ...f, correction_note: e.target.value }))} placeholder="訂正内容・対応メモ" />
             </div>
           </>
