@@ -1,14 +1,16 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Download, Plus, Trash2 } from 'lucide-react'
+import { Download, Eye, FileText, Plus, Trash2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import {
   COVER_KINDS, FAX_CHECKS, CoverData, CoverItem, CoverKind, CoverPartner,
   buildCoverDocx, downloadBlob, recipientWithHonorific, safeFileName,
 } from '@/lib/coverLetter'
-import { clientAddress, clientRecipient } from '@/lib/sendLines'
+import { openCoverPrint, windowLines } from '@/lib/coverPrint'
+import { charLen, clientAddress, clientRecipient } from '@/lib/sendLines'
+import EnvelopeView from '@/components/EnvelopeView'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const lc = 'block text-xs font-medium text-gray-500 mb-1'
@@ -49,6 +51,9 @@ function fromPartner(p: CoverPartner): Partial<CoverData> {
 
 type Dest = 'client' | 'partner' | 'manual'
 
+// 複数社作成の1社分（宛先・住所・FAX番号などは会社ごと。ほかは共通）
+type Target = { client: CoverClient; data: Partial<CoverData> }
+
 // 送付状の作成（顧客カルテのタブでは fixedClient を渡す）
 export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClient?: CoverClient; onLogged?: () => void }) {
   const [userName, setUserName] = useState('')
@@ -60,6 +65,9 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
   const [partnerId, setPartnerId] = useState<string | null>(null)
   const [partnerQuery, setPartnerQuery] = useState('')
   const [busy, setBusy] = useState(false)
+  const [multi, setMulti] = useState(false)
+  const [targets, setTargets] = useState<Target[]>([])
+  const [preview, setPreview] = useState<number | null>(null)   // プレビューで見ている会社（何番目か）
   const [d, setD] = useState<CoverData>({
     kind: 'normal', date: todayJst(), recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '', address3: '',
     faxNo: '', telNo: '', sender: '', subject: '', pages: '', checks: ['ご確認ください'], items: [{ name: '', qty: '1' }],
@@ -97,8 +105,19 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
   }
 
   function pickClient(c: CoverClient) {
-    setClientId(c.id); setClientQuery('')
+    setClientQuery('')
+    if (multiOn) {
+      setTargets(t => t.some(x => x.client.id === c.id) ? t : [...t, { client: c, data: fromClient(c) }])
+      return
+    }
+    setClientId(c.id)
     setD(x => ({ ...x, ...fromClient(c) }))
+  }
+  function setTarget(i: number, k: keyof CoverData, v: string) {
+    setTargets(t => t.map((x, j) => j === i ? { ...x, data: { ...x.data, [k]: v } } : x))
+  }
+  function toggleMulti(on: boolean) {
+    setMulti(on); setTargets([]); setClientId(null); setClientQuery('')
   }
   function pickPartner(p: CoverPartner) {
     setPartnerId(p.id); setPartnerQuery('')
@@ -109,6 +128,7 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
     if (v === 'manual') setD(x => ({ ...x, recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '', address3: '', telNo: '', faxNo: '' }))
   }
 
+  const multiOn = multi && !fixedClient && dest === 'client'
   const selectedClient = fixedClient || clients.find(c => c.id === clientId) || null
   const selectedPartner = partners.find(p => p.id === partnerId) || null
   const norm = (s: string) => s.normalize('NFKC').toLowerCase()
@@ -128,35 +148,55 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
     })
   }
 
+  // 作る送付状（複数社なら会社ごと。宛先・住所・FAX番号などは会社ごと、ほかは共通）
+  const docs: CoverData[] = multiOn ? targets.map(t => ({ ...d, ...t.data })) : [d]
+  const kindName = d.kind === 'fax' ? 'FAX送付状' : '送付状'
+  const outName = () => multiOn
+    ? `${kindName}_複数社${targets.length}件_${d.date.replace(/-/g, '')}`
+    : `${kindName}_${safeFileName(d.recipient)}_${d.date.replace(/-/g, '')}`
+
+  function check(): boolean {
+    if (multiOn) {
+      if (!targets.length) { alert('顧問先を選んでください'); return false }
+      const empty = targets.filter(t => !(t.data.recipient || '').trim())
+      if (empty.length) { alert('宛先が空の会社があります：\n・' + empty.map(t => t.client.name).join('\n・')); return false }
+      return true
+    }
+    if (!d.recipient.trim()) { alert('宛先を入力してください'); return false }
+    return true
+  }
+
+  // ログを残す（会社ごとに1件）
+  async function writeLogs(what: string) {
+    const supabase = createClient()
+    const items = d.items.filter(i => i.name.trim()).map(i => ({ name: i.name.trim(), qty: i.qty.trim() }))
+    const base = { kind: d.kind, sent_date: d.date || todayJst(), items, subject: d.subject.trim() || null, note: d.note.trim() || null, sender: d.sender.trim() || null, updated_by: userName || null }
+    const client = dest === 'client' || fixedClient ? selectedClient : null
+    const rows = multiOn
+      ? targets.map(t => ({ ...base, client_id: t.client.id, client_code: t.client.code, partner_id: null, recipient: recipientWithHonorific({ recipient: t.data.recipient || '', honorific: t.data.honorific ?? '' }) }))
+      : [{ ...base, client_id: client?.id ?? null, client_code: client?.code ?? null, partner_id: !fixedClient && dest === 'partner' ? partnerId : null, recipient: recipientWithHonorific(d) }]
+    const { error } = await supabase.from('cover_letter_logs').insert(rows)
+    if (error) alert(`${what}は作りましたが、ログの保存に失敗しました: ` + error.message)
+    else onLogged?.()
+  }
+
   async function download() {
-    if (!d.recipient.trim()) { alert('宛先を入力してください'); return }
+    if (!check()) return
     setBusy(true)
     try {
-      const blob = await buildCoverDocx(d)
-      const kindName = d.kind === 'fax' ? 'FAX送付状' : '送付状'
-      downloadBlob(blob, `${kindName}_${safeFileName(d.recipient)}_${d.date.replace(/-/g, '')}.docx`)
-      // ログを残す
-      const supabase = createClient()
-      const client = dest === 'client' || fixedClient ? selectedClient : null
-      const { error } = await supabase.from('cover_letter_logs').insert({
-        kind: d.kind,
-        sent_date: d.date || todayJst(),
-        client_id: client?.id ?? null,
-        client_code: client?.code ?? null,
-        partner_id: !fixedClient && dest === 'partner' ? partnerId : null,
-        recipient: recipientWithHonorific(d),
-        items: d.items.filter(i => i.name.trim()).map(i => ({ name: i.name.trim(), qty: i.qty.trim() })),
-        subject: d.subject.trim() || null,
-        note: d.note.trim() || null,
-        sender: d.sender.trim() || null,
-        updated_by: userName || null,
-      })
-      if (error) alert('Wordはダウンロードしましたが、ログの保存に失敗しました: ' + error.message)
-      else onLogged?.()
+      const blob = await buildCoverDocx(docs)
+      downloadBlob(blob, outName() + '.docx')
+      await writeLogs('Word')
     } catch (e) {
       alert('作成エラー: ' + (e instanceof Error ? e.message : String(e)))
     }
     setBusy(false)
+  }
+
+  // PDF：印刷用の画面を開く（ポップアップが止められないよう、クリックの中ですぐ開く）
+  function printPdf() {
+    if (!check()) return
+    if (openCoverPrint(docs, outName())) writeLogs('印刷用の画面')
   }
 
   const isFax = d.kind === 'fax'
@@ -187,6 +227,75 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
             ))}
           </div>
           {dest === 'client' && (
+            <label className="flex items-center gap-1.5 mb-2 text-xs text-gray-700 cursor-pointer w-fit">
+              <input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={multi} onChange={e => toggleMulti(e.target.checked)} />
+              複数社作成（顧問先を何社でも選べます。宛先・住所は会社ごと、書類・備考などは共通）
+            </label>
+          )}
+          {multiOn && (
+            <div className="space-y-2">
+              <div className="relative">
+                <input className={ic} placeholder="顧客名・コードで探して追加" value={clientQuery} onChange={e => setClientQuery(e.target.value)} />
+                {clientMatches.length > 0 && (
+                  <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                    {clientMatches.map(c => {
+                      const added = targets.some(t => t.client.id === c.id)
+                      return (
+                        <button key={c.id} type="button" disabled={added} onClick={() => pickClient(c)}
+                          className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm disabled:text-gray-300 disabled:hover:bg-white">
+                          <span className="font-mono text-xs text-gray-400 mr-2">{c.code}</span>{c.name}{added && '（追加済み）'}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+              {targets.length === 0 ? (
+                <p className="text-xs text-gray-400 px-1">まだ選んでいません</p>
+              ) : (
+                <div className="border border-gray-200 rounded-lg divide-y">
+                  <div className="px-3 py-1.5 bg-gray-50 text-xs text-gray-600 font-medium rounded-t-lg">選んだ顧問先 {targets.length}社（宛先・住所はカルテの送付先から。ここで直すこともできます）</div>
+                  {targets.map((t, i) => (
+                    <div key={t.client.id} className="px-3 py-2 grid grid-cols-12 gap-2 items-start">
+                      <div className="col-span-3 pt-1.5">
+                        <span className="font-mono text-xs text-gray-400 mr-1">{t.client.code}</span>
+                        <span className="text-sm font-medium">{t.client.name}</span>
+                      </div>
+                      <div className="col-span-4">
+                        <textarea className={ic + ' resize-none leading-snug !py-1'} rows={Math.max(2, (t.data.recipient || '').split('\n').length)}
+                          value={t.data.recipient || ''} onChange={e => setTarget(i, 'recipient', e.target.value)} placeholder="宛先（Enterで改行）" />
+                      </div>
+                      <div className="col-span-1">
+                        <select className={ic + ' !px-1 !py-1'} value={t.data.honorific ?? ''} onChange={e => setTarget(i, 'honorific', e.target.value)}>
+                          {HONORIFICS.map(h => <option key={h} value={h}>{h || 'なし'}</option>)}
+                        </select>
+                      </div>
+                      <div className="col-span-3 space-y-1">
+                        {d.kind === 'window' && (<>
+                          <input className={ic + ' !py-1'} value={t.data.postalCode || ''} onChange={e => setTarget(i, 'postalCode', e.target.value)} placeholder="郵便番号" />
+                          {(['address1', 'address2', 'address3'] as const).map((k, j) => (
+                            <input key={k} className={ic + ' !py-1'} value={t.data[k] || ''} onChange={e => setTarget(i, k, e.target.value)} placeholder={`住所${j + 1}行目`} />
+                          ))}
+                        </>)}
+                        {isFax && (<>
+                          <input className={ic + ' !py-1'} value={t.data.faxNo || ''} onChange={e => setTarget(i, 'faxNo', e.target.value)} placeholder="FAX番号" />
+                          <input className={ic + ' !py-1'} value={t.data.telNo || ''} onChange={e => setTarget(i, 'telNo', e.target.value)} placeholder="電話番号" />
+                        </>)}
+                        {d.kind === 'normal' && <span className="text-[11px] text-gray-400">（通常の送付状は宛先だけ使います）</span>}
+                      </div>
+                      <div className="col-span-1 flex justify-end gap-1 pt-1">
+                        {d.kind === 'window' && (
+                          <button type="button" title="プレビュー" onClick={() => setPreview(i)} className="text-gray-400 hover:text-blue-600"><Eye size={16} /></button>
+                        )}
+                        <button type="button" title="外す" onClick={() => setTargets(x => x.filter((_, j) => j !== i))} className="text-gray-300 hover:text-red-500"><X size={16} /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {dest === 'client' && !multiOn && (
             selectedClient ? (
               <div className="flex items-center gap-2 px-3 py-2 bg-blue-50 rounded-lg">
                 <span className="font-mono text-xs text-gray-500">{selectedClient.code}</span>
@@ -236,24 +345,26 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
 
       {/* 宛先 */}
       <div className="grid grid-cols-6 gap-3">
-        <div className="col-span-4">
-          <label className={lc}>宛先 <span className="text-red-500">*</span></label>
-          <textarea className={ic + ' resize-none leading-snug'} rows={3} value={d.recipient} onChange={e => set('recipient', e.target.value)} placeholder={'株式会社〇〇\n代表取締役〇〇'} />
-          <div className="text-[11px] text-gray-400 mt-0.5">Enterで改行すると行が分かれます（3行まで）。敬称は最後の行に付きます</div>
-        </div>
-        <div>
-          <label className={lc}>敬称</label>
-          <select className={ic} value={d.honorific} onChange={e => set('honorific', e.target.value)}>
-            {HONORIFICS.map(h => <option key={h} value={h}>{h || '（なし）'}</option>)}
-          </select>
-        </div>
-        <div>
+        {!multiOn && (<>
+          <div className="col-span-4">
+            <label className={lc}>宛先 <span className="text-red-500">*</span></label>
+            <textarea className={ic + ' resize-none leading-snug'} rows={3} value={d.recipient} onChange={e => set('recipient', e.target.value)} placeholder={'株式会社〇〇\n代表取締役〇〇'} />
+            <div className="text-[11px] text-gray-400 mt-0.5">Enterで改行すると行が分かれます（3行まで）。敬称は最後の行に付きます</div>
+          </div>
+          <div>
+            <label className={lc}>敬称</label>
+            <select className={ic} value={d.honorific} onChange={e => set('honorific', e.target.value)}>
+              {HONORIFICS.map(h => <option key={h} value={h}>{h || '（なし）'}</option>)}
+            </select>
+          </div>
+        </>)}
+        <div className={multiOn ? 'col-start-6' : ''}>
           <label className={lc}>日付</label>
           <input type="date" className={ic} value={d.date} onChange={e => set('date', e.target.value)} />
         </div>
       </div>
 
-      {d.kind === 'window' && (
+      {d.kind === 'window' && !multiOn && (
         <div className="grid grid-cols-6 gap-3">
           <div>
             <label className={lc}>郵便番号</label>
@@ -276,14 +387,16 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
 
       {isFax && (
         <div className="grid grid-cols-6 gap-3">
-          <div className="col-span-2">
-            <label className={lc}>FAX番号</label>
-            <input className={ic} value={d.faxNo} onChange={e => set('faxNo', e.target.value)} />
-          </div>
-          <div className="col-span-2">
-            <label className={lc}>電話番号</label>
-            <input className={ic} value={d.telNo} onChange={e => set('telNo', e.target.value)} />
-          </div>
+          {!multiOn && (<>
+            <div className="col-span-2">
+              <label className={lc}>FAX番号</label>
+              <input className={ic} value={d.faxNo} onChange={e => set('faxNo', e.target.value)} />
+            </div>
+            <div className="col-span-2">
+              <label className={lc}>電話番号</label>
+              <input className={ic} value={d.telNo} onChange={e => set('telNo', e.target.value)} />
+            </div>
+          </>)}
           <div className="col-span-2">
             <label className={lc}>送付枚数（本状を含む）</label>
             <input className={ic} inputMode="numeric" value={d.pages} onChange={e => set('pages', e.target.value)} placeholder="例: 3" />
@@ -343,12 +456,51 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
         )}
       </div>
 
-      <div className="flex justify-end pt-2 border-t">
+      <div className="flex flex-wrap justify-end items-center gap-2 pt-2 border-t">
+        {multiOn && targets.length > 0 && <span className="text-xs text-gray-500 mr-auto">{targets.length}社分を1つのファイルに1社1ページで作ります</span>}
+        {d.kind === 'window' && (
+          <button type="button" onClick={() => setPreview(0)} disabled={multiOn && !targets.length}
+            className="flex items-center gap-2 px-4 py-2.5 border border-blue-300 text-blue-700 hover:bg-blue-50 rounded-lg font-medium disabled:opacity-50">
+            <Eye size={16} /> プレビュー
+          </button>
+        )}
+        <button type="button" onClick={printPdf} disabled={busy}
+          className="flex items-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-medium disabled:opacity-50">
+          <FileText size={16} /> PDFで出力（印刷画面）
+        </button>
         <button type="button" onClick={download} disabled={busy}
           className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium disabled:opacity-50">
           <Download size={16} /> {busy ? '作成中...' : 'Wordでダウンロード'}
         </button>
       </div>
+
+      {/* 窓付き封筒のプレビュー（複数社は前・次で切り替え） */}
+      {preview !== null && docs[preview] && (() => {
+        const pd = docs[preview], w = windowLines(pd)
+        const over = [...w.addr, ...w.rec].filter(l => charLen(l) > 19)
+        const title = multiOn ? targets[preview]?.client.name : ''
+        return (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setPreview(null)}>
+            <div className="bg-white rounded-xl shadow-xl p-5 max-w-full overflow-auto" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-3 gap-4">
+                <h3 className="font-bold text-gray-800">プレビュー（長3の窓付き封筒）{title && <span className="ml-2 text-sm font-normal text-gray-600">{title}</span>}</h3>
+                <div className="flex items-center gap-2">
+                  {docs.length > 1 && (<>
+                    <button type="button" disabled={preview === 0} onClick={() => setPreview(preview - 1)}
+                      className="px-2 py-1 text-xs border rounded disabled:opacity-30">＜ 前の会社</button>
+                    <span className="text-xs text-gray-600">{preview + 1}/{docs.length}</span>
+                    <button type="button" disabled={preview === docs.length - 1} onClick={() => setPreview(preview + 1)}
+                      className="px-2 py-1 text-xs border rounded disabled:opacity-30">次の会社 ＞</button>
+                  </>)}
+                  <button type="button" onClick={() => setPreview(null)} className="text-gray-400 hover:text-gray-700 ml-2"><X size={18} /></button>
+                </div>
+              </div>
+              <EnvelopeView zip={w.zip} addr={w.addr} rec={w.rec} aSize={w.aSize} rSize={w.rSize} top={pd.windowTop} left={pd.windowLeft}
+                warnings={over.length ? [`19文字を超えている行があります：${over.join('／')}`] : []} />
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

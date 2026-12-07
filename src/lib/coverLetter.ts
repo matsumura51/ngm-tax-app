@@ -259,19 +259,20 @@ function faxDoc(d: CoverData): (Paragraph | Table)[] {
   ]
 }
 
-export async function buildCoverDocx(d: CoverData): Promise<Blob> {
-  const children = d.kind === 'fax' ? faxDoc(d) : d.kind === 'window' ? windowDoc(d) : normalDoc(d)
+// 1社でも複数社でも。複数社は1社1ページ（セクションごとに改ページ）
+export async function buildCoverDocx(input: CoverData | CoverData[]): Promise<Blob> {
+  const list = Array.isArray(input) ? input : [input]
   const doc = new Document({
     styles: { default: { document: { run: { font: FONT, size: 21 } } } },
-    sections: [{
+    sections: list.map(d => ({
       properties: {
         page: {
           size: { width: mm(210), height: mm(297) },
           margin: { top: mm(d.kind === 'window' ? PAGE_TOP : 20), bottom: mm(15), left: mm(MARGIN_LR), right: mm(MARGIN_LR) },
         },
       },
-      children,
-    }],
+      children: d.kind === 'fax' ? faxDoc(d) : d.kind === 'window' ? windowDoc(d) : normalDoc(d),
+    })),
   })
   return Packer.toBlob(doc)
 }
