@@ -6,8 +6,9 @@ import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import {
   COVER_KINDS, FAX_CHECKS, CoverData, CoverItem, CoverKind, CoverPartner,
-  buildCoverDocx, downloadBlob, recipientWithHonorific, safeFileName, splitAddress,
+  buildCoverDocx, downloadBlob, recipientWithHonorific, safeFileName,
 } from '@/lib/coverLetter'
+import { sendHonorific, sendRecipientLines, splitAddressLine, splitRecipient, splitTrailingHonorific } from '@/lib/sendLines'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const lc = 'block text-xs font-medium text-gray-500 mb-1'
@@ -15,35 +16,31 @@ const lc = 'block text-xs font-medium text-gray-500 mb-1'
 export type CoverClient = {
   id: string; code: string; name: string; entity_type: string | null
   send_postal_code: string | null; send_address: string | null; send_tel: string | null; send_recipient: string | null
+  send_recipient2?: string | null; send_honorific?: string | null; send_address2?: string | null
   postal_code: string | null; address: string | null; phone: string | null; fax: string | null
 }
-export const COVER_CLIENT_COLS = 'id, code, name, entity_type, send_postal_code, send_address, send_tel, send_recipient, postal_code, address, phone, fax'
+export const COVER_CLIENT_COLS = 'id, code, name, entity_type, send_postal_code, send_address, send_address2, send_tel, send_recipient, send_recipient2, send_honorific, postal_code, address, phone, fax'
 
 const todayJst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)
 const WINDOW_POS_KEY = 'coverLetter_windowPos'
 const HONORIFICS = ['御中', '様', '']
 
-// 「〇〇株式会社　代表取締役〇〇」→ 最初の空白で2行に分ける（空白が無ければ1行のまま）
-const breakFirstSpace = (s: string) => s.trim().replace(/[\s　]+/, '\n')
-
-// 宛先の文字の最後に敬称が付いていれば分ける
-function splitHonorific(s: string): [string, string] {
-  const t = s.trim()
-  const m = t.match(/^(.*?)[\s　]*(御中|様)$/)
-  return m ? [m[1], m[2]] : [t, '']
-}
-
+// 顧客カルテの送付先（宛先1・2行目・敬称、住所1・2行目）から。送付先が空なら連絡先の住所・顧客名
 function fromClient(c: CoverClient): Partial<CoverData> {
   const useSend = !!(c.send_address || c.send_postal_code)
-  const [a1, a2] = splitAddress(useSend ? c.send_address : c.address)
-  let recipient = c.name, honorific = (c.entity_type || '').includes('個人') ? '様' : '御中'
-  if (c.send_recipient?.trim()) {
-    const [r, h] = splitHonorific(c.send_recipient)
-    recipient = breakFirstSpace(r)
-    honorific = h || ''
+  let lines = sendRecipientLines(c), honorific = sendHonorific(c)
+  // 2行に分ける前の書き方（「〇〇株式会社　代表取締役〇〇様」が1つの欄）にも対応
+  if (!c.send_recipient2 && c.send_recipient?.trim()) {
+    const [r, h] = splitTrailingHonorific(c.send_recipient)
+    const [r1, r2] = splitRecipient(r)
+    lines = [r1, r2].filter(Boolean)
+    if (h && !c.send_honorific) honorific = h
   }
+  const [a1, a2] = useSend
+    ? (c.send_address2 ? [c.send_address || '', c.send_address2] : splitAddressLine(c.send_address))
+    : splitAddressLine(c.address)
   return {
-    recipient, honorific,
+    recipient: lines.join('\n'), honorific,
     postalCode: (useSend ? c.send_postal_code : c.postal_code) || '',
     address1: a1, address2: a2,
     telNo: (useSend && c.send_tel) || c.phone || '',

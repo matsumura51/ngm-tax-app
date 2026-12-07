@@ -60,6 +60,11 @@ const COLUMN_MAP: Record<string, string> = {
   '送付先郵便番号': 'send_postal_code',
   '送付先住所': 'send_address',
   '送付先宛先': 'send_recipient',
+  '送付先宛先（2行目）': 'send_recipient2',
+  '送付先宛先2': 'send_recipient2',
+  '送付先敬称': 'send_honorific',
+  '送付先住所（2行目）': 'send_address2',
+  '送付先住所2': 'send_address2',
   '送付先TEL': 'send_tel',
   '送付先電話番号': 'send_tel',
   // 担当スタッフ

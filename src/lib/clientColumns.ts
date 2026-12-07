@@ -36,8 +36,11 @@ export const CLIENT_COLUMNS: ColumnDef[] = [
   // 送付先
   { key: 'send_postal_code',   label: '送付先郵便番号',         group: '送付先' },
   { key: 'send_address',       label: '送付先住所',             group: '送付先' },
+  { key: 'send_address2',      label: '送付先住所（2行目）',     group: '送付先' },
   { key: 'send_tel',           label: '送付先TEL',              group: '送付先' },
   { key: 'send_recipient',     label: '送付先宛先',             group: '送付先' },
+  { key: 'send_recipient2',    label: '送付先宛先（2行目）',     group: '送付先' },
+  { key: 'send_honorific',     label: '送付先敬称',             group: '送付先' },
   // その他
   { key: 'capital',            label: '資本金',                 group: 'その他' },
   { key: 'tax_office',         label: '管轄税務署名',           group: 'その他' },
