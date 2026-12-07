@@ -110,9 +110,14 @@ export default function BulletinsPage() {
     const path = `bulletins/${bulletinId}/${Date.now()}_${safeName}`
     const { error: upErr } = await supabase.storage.from('attachments').upload(path, file)
     if (upErr) { alert('アップロードエラー: ' + upErr.message); return }
-    await supabase.from('bulletin_attachments').insert({
+    const { error: insErr } = await supabase.from('bulletin_attachments').insert({
       bulletin_id: bulletinId, file_name: file.name, file_path: path, file_size: file.size,
     })
+    // 記録できなければファイルも消して知らせる（見えない添付が残らないように）
+    if (insErr) {
+      await supabase.storage.from('attachments').remove([path])
+      alert(`「${file.name}」を添付できませんでした: ` + insErr.message)
+    }
   }
 
   // 既存の投稿を編集中に選んだファイルは即座にアップロードする
