@@ -33,18 +33,6 @@ export function sendRecipientLines(c: SendClient): string[] {
 // 敬称の分だけ、最後の行に入れられる文字数が減る
 export const lastLineMax = (honorific: string) => SEND_LINE_MAX - (honorific ? charLen(honorific) + 1 : 0)
 
-const CORP = /^(株式会社|有限会社|合同会社|合資会社|合名会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人社団|医療法人財団|医療法人|特定非営利活動法人|NPO法人|税理士法人|司法書士法人|行政書士法人|学校法人|宗教法人|\(株\)|\(有\)|㈱|㈲)$/
-
-// 1行の宛先を2行に分ける：最初の空白で分ける。1語目が「株式会社」などだけなら次の空白で分ける
-export function splitRecipient(t: string | null | undefined): [string, string] {
-  const w = String(t ?? '').trim().split(/[\s　]+/).filter(Boolean)
-  if (w.length < 2) return [w.join(''), '']
-  const corp = CORP.test(w[0].normalize('NFKC'))
-  if (corp && w.length === 2) return [w.join(' '), '']
-  const k = corp ? 2 : 1
-  return [w.slice(0, k).join(' '), w.slice(k).join(' ')]
-}
-
 // 末尾の「様」「御中」を分ける
 export function splitTrailingHonorific(t: string | null | undefined): [string, string] {
   const s = String(t ?? '').trim()
@@ -66,25 +54,22 @@ export type SendLinesClient = {
   address?: string | null; postal_code?: string | null
 }
 
-// 送付状に使う宛先の行（敬称なし）と敬称。2行に分ける前の書き方（1つの欄に「〇〇株式会社　代表取締役〇〇様」）にも対応
+// 送付状に使う宛先の行（敬称なし）と敬称。入力した行のとおり（自動で分けない）
 export function clientRecipient(c: SendLinesClient): { lines: string[]; honorific: string } {
   let honorific = sendHonorific(c)
-  if (!c.send_recipient2 && !c.send_recipient3 && c.send_recipient?.trim()) {
-    const [r, h] = splitTrailingHonorific(c.send_recipient)
-    if (h && !c.send_honorific) honorific = h
-    return { lines: splitRecipient(r).filter(Boolean), honorific }
-  }
   const lines = [c.send_recipient, c.send_recipient2, c.send_recipient3].map(l => (l || '').trim()).filter(Boolean)
-  return { lines: lines.length ? lines : [(c.name || '').trim()], honorific }
+  if (!lines.length) return { lines: [(c.name || '').trim()], honorific }
+  // 最後の行に「様」「御中」まで書いてあるとき（敬称が自動なら、その敬称を使う）
+  const [r, h] = splitTrailingHonorific(lines[lines.length - 1])
+  if (h && r) { lines[lines.length - 1] = r; if (!c.send_honorific) honorific = h }
+  return { lines, honorific }
 }
 
-// 送付状に使う郵便番号と住所の行。送付先が空なら連絡先の住所
+// 送付状に使う郵便番号と住所の行。入力した行のとおり。送付先が空なら連絡先の住所（最初の空白で2行に分ける）
 export function clientAddress(c: SendLinesClient): { postal: string; lines: string[] } {
   const useSend = !!(c.send_address || c.send_postal_code)
   if (!useSend) return { postal: c.postal_code || '', lines: splitAddressLine(c.address).filter(Boolean) }
-  const lines = (c.send_address2 || c.send_address3)
-    ? [c.send_address, c.send_address2, c.send_address3].map(l => (l || '').trim()).filter(Boolean)
-    : splitAddressLine(c.send_address).filter(Boolean)
+  const lines = [c.send_address, c.send_address2, c.send_address3].map(l => (l || '').trim()).filter(Boolean)
   return { postal: c.send_postal_code || '', lines }
 }
 

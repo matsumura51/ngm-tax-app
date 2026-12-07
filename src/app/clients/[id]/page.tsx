@@ -11,6 +11,7 @@ import PaymentReportTab from './PaymentReportTab'
 import WithholdingTaxTab from './WithholdingTaxTab'
 import CoverLetterMaker from '@/components/CoverLetterMaker'
 import SendLineGroup from '@/components/SendLineGroup'
+import SendPreview from '@/components/SendPreview'
 import { SEND_HONORIFICS, lineMaxes, sendHonorific, clientRecipient } from '@/lib/sendLines'
 import CoverLetterLogs from '@/components/CoverLetterLogs'
 import StaffSelect from '@/components/StaffSelect'
@@ -712,6 +713,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                 values={[form.send_address, form.send_address2, form.send_address3]}
                 maxes={lineMaxes([form.send_address, form.send_address2, form.send_address3], '')}
                 onChange={(i, v) => set((['send_address', 'send_address2', 'send_address3'] as const)[i], v)} />
+              <div className="col-span-4 -mt-1"><SendPreview client={form} /></div>
               <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">
                 窓付き封筒・決算のお知らせの送付状に、この行がそのまま入ります（宛先・住所それぞれ3行まで）。各行19文字まで（敬称は最後の行に「　様」の3文字として数えます）。宛先が空なら顧客名を使います。
                 <span className="ml-1 font-normal">印刷イメージ：{(() => { const r = clientRecipient(form); return r.lines.map((l, i, a) => i === a.length - 1 && r.honorific ? l + '　' + r.honorific : l).join(' ／ ') })()}</span>

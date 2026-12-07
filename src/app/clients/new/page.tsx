@@ -10,6 +10,7 @@ import { Director, ClientDocument } from '@/lib/types'
 import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/unsavedGuard'
 import StaffSelect from '@/components/StaffSelect'
 import SendLineGroup from '@/components/SendLineGroup'
+import SendPreview from '@/components/SendPreview'
 import { SEND_HONORIFICS, lineMaxes, sendHonorific } from '@/lib/sendLines'
 
 const WITHHOLDING_TAX_OPTIONS = ['納特', '毎月', '不要']
@@ -309,6 +310,7 @@ export default function ClientNewPage() {
               values={[form.send_address, form.send_address2, form.send_address3]}
               maxes={lineMaxes([form.send_address, form.send_address2, form.send_address3], '')}
               onChange={(i, v) => set((['send_address', 'send_address2', 'send_address3'] as const)[i], v)} />
+            <div className="col-span-4 -mt-1"><SendPreview client={form} /></div>
             <div className="col-span-4 text-xs text-red-600 font-bold -mt-2">宛先・住所それぞれ3行まで。各行19文字まで（敬称は宛先の最後の行に「　様」の3文字として数えます）</div>
           </div>
         </Section>
