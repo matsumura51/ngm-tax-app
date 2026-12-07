@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase'
 import { Plus, ChevronDown, ChevronUp, CheckCircle, Clock, Users, Paperclip, Download, X } from 'lucide-react'
 import { setUnsavedChanges, useUnsavedGuard } from '@/lib/unsavedGuard'
 import { bulletinTargets } from '@/lib/bulletinTarget'
+import { useFileDrop } from '@/lib/useFileDrop'
 
 interface Bulletin {
   id: string
@@ -62,6 +63,7 @@ export default function BulletinsPage() {
   const [uploading, setUploading] = useState(false)
   const newFileInputRef = useRef<HTMLInputElement>(null)
   const editFileInputRef = useRef<HTMLInputElement>(null)
+  const drop = useFileDrop(ATTACHMENT_ACCEPT)
 
   useEffect(() => { load() }, [])
 
@@ -114,7 +116,7 @@ export default function BulletinsPage() {
   }
 
   // 既存の投稿を編集中に選んだファイルは即座にアップロードする
-  async function addFilesToExisting(bulletinId: string, files: FileList | null) {
+  async function addFilesToExisting(bulletinId: string, files: FileList | File[] | null) {
     if (!files || files.length === 0) return
     setUploading(true)
     for (const file of Array.from(files)) await uploadAttachment(bulletinId, file)
@@ -272,10 +274,11 @@ export default function BulletinsPage() {
                 onChange={e => setForm(f => ({ ...f, content: e.target.value }))}
                 placeholder="掲示板の内容を入力" />
             </div>
-            <div>
+            <div {...drop.bind('new', files => setPendingFiles(fs => [...fs, ...files]))} className={drop.cls('new')}>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-medium text-gray-600 flex items-center gap-1">
                   <Paperclip size={12} /> 添付ファイル
+                  <span className="font-normal text-gray-400">（ここにドラッグ＆ドロップでも追加できます）</span>
                 </label>
                 <button type="button" onClick={() => newFileInputRef.current?.click()}
                   className="text-xs px-2 py-1 bg-white hover:bg-gray-50 text-gray-600 border border-gray-300 rounded-lg">
@@ -346,10 +349,11 @@ export default function BulletinsPage() {
                           <textarea className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
                             rows={5} value={editForm.content} onChange={e => setEditForm(f => ({ ...f, content: e.target.value }))} />
                         </div>
-                        <div>
+                        <div {...drop.bind('edit-' + b.id, files => addFilesToExisting(b.id, files))} className={drop.cls('edit-' + b.id)}>
                           <div className="flex items-center justify-between mb-1">
                             <label className="text-xs font-medium text-gray-600 flex items-center gap-1">
                               <Paperclip size={12} /> 添付ファイル
+                              <span className="font-normal text-gray-400">（ここにドラッグ＆ドロップでも追加できます）</span>
                             </label>
                             <button type="button" disabled={uploading} onClick={() => editFileInputRef.current?.click()}
                               className="text-xs px-2 py-1 bg-white hover:bg-gray-50 text-gray-600 border border-gray-300 rounded-lg disabled:opacity-50">
@@ -520,10 +524,11 @@ export default function BulletinsPage() {
                           <textarea className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
                             rows={5} value={editForm.content} onChange={e => setEditForm(f => ({ ...f, content: e.target.value }))} />
                         </div>
-                        <div>
+                        <div {...drop.bind('edit-' + b.id, files => addFilesToExisting(b.id, files))} className={drop.cls('edit-' + b.id)}>
                           <div className="flex items-center justify-between mb-1">
                             <label className="text-xs font-medium text-gray-600 flex items-center gap-1">
                               <Paperclip size={12} /> 添付ファイル
+                              <span className="font-normal text-gray-400">（ここにドラッグ＆ドロップでも追加できます）</span>
                             </label>
                             <button type="button" disabled={uploading} onClick={() => editFileInputRef.current?.click()}
                               className="text-xs px-2 py-1 bg-white hover:bg-gray-50 text-gray-600 border border-gray-300 rounded-lg disabled:opacity-50">
