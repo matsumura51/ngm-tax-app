@@ -9,6 +9,8 @@ import Link from 'next/link'
 import * as XLSX from 'xlsx'
 import PaymentReportTab from './PaymentReportTab'
 import WithholdingTaxTab from './WithholdingTaxTab'
+import CoverLetterMaker from '@/components/CoverLetterMaker'
+import CoverLetterLogs from '@/components/CoverLetterLogs'
 import StaffSelect from '@/components/StaffSelect'
 import { ClientChangeLog, diffClient, writeClientChangeLogs } from '@/lib/clientChangeLog'
 
@@ -28,7 +30,7 @@ const PROGRESS_ROWS = [
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const TASK_TYPES = ['記帳', 'チェック', '決算', '来所', '訪問', '所内相談', '電話・メール', '給与計算', '環境整備', '朝礼', '確定申告', '年末調整', '相続税', '建設業', '医療法人', '社会保険', '税務調査', 'その他']
 
-type Tab = '基本情報' | '月次進捗' | '業務ログ' | '指摘事項' | '質問事項' | '打合せ記録' | '支払調書' | '源泉集計'
+type Tab = '基本情報' | '月次進捗' | '業務ログ' | '指摘事項' | '質問事項' | '打合せ記録' | '送付状' | '支払調書' | '源泉集計'
 
 type WorkLog = {
   id: string
@@ -81,6 +83,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const [isDirty, setIsDirty] = useState(false)
   const [errorFields, setErrorFields] = useState<Set<string>>(new Set())
   const [tab, setTab] = useState<Tab>('基本情報')
+  const [coverReload, setCoverReload] = useState(0)
   const [progressYear, setProgressYear] = useState(new Date().getFullYear())
   const [progress, setProgress] = useState<MonthlyProgress | null>(null)
   const [schedules, setSchedules] = useState<Schedule[]>([])
@@ -478,7 +481,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
       </div>
 
       <div className="flex gap-1 mb-6 border-b border-gray-200">
-        {(['基本情報', '月次進捗', '業務ログ', '指摘事項', '質問事項', '打合せ記録', '支払調書', '源泉集計'] as Tab[]).map(t => (
+        {(['基本情報', '月次進捗', '業務ログ', '指摘事項', '質問事項', '打合せ記録', '送付状', '支払調書', '源泉集計'] as Tab[]).map(t => (
           <button key={t} onClick={() => {
             if (isDirty && tab === '基本情報' && t !== '基本情報') {
               if (!confirm('基本情報が保存されていません。このまま移動しますか？')) return
@@ -1337,6 +1340,16 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </tbody>
             </table>
           )}
+        </div>
+      )}
+      {tab === '送付状' && client && (
+        <div className="space-y-6 max-w-5xl">
+          <div className="text-xs text-gray-500">宛先・住所・FAX番号は「基本情報」の送付先（空なら連絡先）から入ります。保存前の変更は反映されません。</div>
+          <CoverLetterMaker fixedClient={client} onLogged={() => setCoverReload(k => k + 1)} />
+          <div>
+            <div className="text-sm font-medium text-gray-700 mb-2">送付ログ</div>
+            <CoverLetterLogs clientId={client.id} reloadKey={coverReload} />
+          </div>
         </div>
       )}
       {tab === '支払調書' && client && (
