@@ -6,6 +6,9 @@ export type Field = { name: string; kind: FieldKind; hint: string; history: bool
 
 const KINDS: Record<string, { kind: FieldKind; hint: string; history?: boolean }> = {
   日付: { kind: 'date', hint: '例：5/15' },
+  請求日: { kind: 'date', hint: '例：5/31（「5月分」も可）' },
+  入金日: { kind: 'date', hint: '例：6/30' },
+  支払日: { kind: 'date', hint: '例：6/10' },
   金額: { kind: 'amount', hint: '例：200000' },
   月: { kind: 'month', hint: '例：5' },
   期間: { kind: 'period', hint: '' },
