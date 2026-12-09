@@ -11,10 +11,11 @@ import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/u
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { useDragReorder } from '@/lib/useDragReorder'
 import { openAnswerSheetPrint } from '@/lib/questionExcel'
-import { QItem, filePaths, removeDropped, requestCleanup, BUCKET, signedUrls, DEFAULT_MM } from '@/lib/questionFiles'
+import { QItem, filePaths, removeDropped, requestCleanup, BUCKET } from '@/lib/questionFiles'
 import QuestionItemFiles, { useItemFiles, isFileDrag } from '@/components/QuestionItemFiles'
 import QuestionTemplatePicker from '@/components/QuestionTemplatePicker'
 import AnswerSheetPreview from '@/components/AnswerSheetPreview'
+import { openOfficePrint } from '@/lib/questionPrint'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const CATEGORIES = ['月次', '決算', '確定申告', '年末調整', '給与計算', 'その他']
@@ -64,7 +65,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
   const [items, setItems] = useState<QItem[]>([{ text: '', answered: false, answer: '' }])
   const drag = useDragReorder(setItems)
   const itemFiles = useItemFiles(setItems)
-  const [preview, setPreview] = useState(false)
+  const [preview, setPreview] = useState<null | 'answer' | 'office'>(null)
   const savedPaths = useRef<string[]>([])
   const [workYear, setWorkYear] = useState('')
   const [workMonth, setWorkMonth] = useState('')
@@ -277,14 +278,15 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
   function handleAnswerPdf() {
     const list = items.filter(it => it.text.trim())
     if (!list.length) { alert('質問がありません'); return }
-    if (needPreview()) { setPreview(true); return }
+    if (needPreview()) { setPreview('answer'); return }
     openAnswerSheetPrint(exportInfo(), list, form.questioner || '')
   }
   async function handleExcel(kind: 'office' | 'answer') {
     const info = exportInfo()
     const list = items.filter(it => it.text.trim())
     if (!list.length) { alert('質問がありません'); return }
-    if (kind === 'answer' && needPreview()) { setPreview(true); return }
+    if (kind === 'answer' && needPreview()) { setPreview('answer'); return }
+    if (kind === 'office' && list.some(it => (it.files || []).some(f => f.kind === 'image'))) { setPreview('office'); return }
     try {
       const m = await import('@/lib/questionExcel')
       if (kind === 'office') await m.downloadQuestionExcel(info, list)
@@ -294,67 +296,11 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
     }
   }
 
-  // 添付画像は質問の下に並べる。一時URLを取ってから書き込むので、先に空の画面を開く（後から開くとポップアップが止められる）
-  async function handlePrint() {
-    const w = window.open('', '_blank')
-    if (!w) { alert('印刷用の画面を開けませんでした。ブラウザのポップアップを許可してください'); return }
-    w.document.write('<p style="font-family:sans-serif;color:#666">準備中…</p>')
+  // 添付画像があるときは、プレビューで大きさ・位置を決めてから印刷する
+  function handlePrint() {
     const printed = items.filter(it => it.text.trim())
-    const imgPaths = printed.flatMap(it => (it.files || []).filter(f => f.kind === 'image').map(f => f.path))
-    const urls = imgPaths.length ? await signedUrls(imgPaths).catch(() => ({} as Record<string, string>)) : {}
-    const fs = (px: number) => `${Math.round(px * printScale * 10) / 10}px`
-    const clientName = form.client_name || ''
-    const questionDate = form.question_date || ''
-    const questioner = form.questioner || ''
-    const category = form.category || ''
-    const processMonth = workYear && workMonth ? `${workYear}年${workMonth}月` : ''
-
-    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-    const imgsHtml = (it: QItem) => {
-      const imgs = (it.files || []).filter(f => f.kind === 'image' && urls[f.path])
-      const others = (it.files || []).filter(f => f.kind !== 'image')
-      const pics = imgs.map(f => `<img src="${esc(urls[f.path])}" style="width:${f.mm || DEFAULT_MM}mm;border:1px solid #ccc;display:block">`).join('')
-      const note = others.length ? `<div style="font-size:${fs(10)};color:#666">添付：${others.map(f => esc(f.name)).join('、')}</div>` : ''
-      return pics || note ? `<div style="margin:6px 0 0 24px;display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start">${pics}</div>${note ? `<div style="margin-left:24px">${note}</div>` : ''}` : ''
-    }
-    const itemRows = printed
-      .map(it => {
-        const box = it.answered ? '☑' : '☐'
-        const escapedText = it.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')
-        const answerHtml = it.answer
-          ? `<div style="margin-left:24px;margin-top:4px;font-size:${fs(11)};color:#555">→ ${it.answer.replace(/\n/g, '<br>')}</div>`
-          : ''
-        return `<div style="margin-bottom:18px;page-break-inside:avoid">
-          <div style="display:flex;gap:8px;align-items:flex-start">
-            <span style="font-size:${fs(15)};flex-shrink:0;line-height:1.4">${box}</span>
-            <span style="font-size:${fs(12)};line-height:1.6">${escapedText}</span>
-          </div>${answerHtml}
-          ${imgsHtml(it)}
-          <div style="margin-top:8px;margin-left:24px">
-            <div style="height:${fs(24)}"></div>
-          </div>
-        </div>`
-      }).join('')
-
-    const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">
-<title>質問事項 ${clientName}</title>
-<style>
-body{font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;margin:20px;color:#333}
-h1{font-size:${fs(15)};margin-bottom:4px}
-.meta{font-size:${fs(11)};color:#666;margin-bottom:16px}
-.section-title{font-size:${fs(11)};font-weight:bold;color:#444;margin-bottom:10px;padding-bottom:4px;border-bottom:1px solid #eee}
-@media print{@page{margin:15mm}}
-</style></head><body>
-<h1>質問事項　${clientName}</h1>
-<div class="meta">
-  処理月：${processMonth}　／　質問日：${questionDate}　／　質問者：${questioner}　／　区分：${category}
-</div>
-<div class="section-title">確認事項</div>
-${itemRows}
-<script>window.onload=function(){window.print()}<\/script>
-</body></html>`
-
-    w.document.open(); w.document.write(html); w.document.close()
+    if (printed.some(it => (it.files || []).some(f => f.kind === 'image'))) { setPreview('office'); return }
+    openOfficePrint(exportInfo(), printed, {}, printScale)
   }
 
   async function remove() {
@@ -618,7 +564,7 @@ ${itemRows}
       </div>
 
       {preview && (
-        <AnswerSheetPreview info={exportInfo()} items={items} sender={form.questioner || ''} setItems={setItems} onClose={() => setPreview(false)} />
+        <AnswerSheetPreview mode={preview} printScale={printScale} info={exportInfo()} items={items} sender={form.questioner || ''} setItems={setItems} onClose={() => setPreview(null)} />
       )}
 
       {suggestions && (

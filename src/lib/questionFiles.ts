@@ -7,7 +7,8 @@ export type QFile = {
   size: number
   kind: 'image' | 'pdf' | 'other'
   w?: number; h?: number  // 画像の大きさ（px）
-  mm?: number             // 顧問先回答用に出すときの横幅（mm）
+  mm?: number             // 印刷・Excel に出すときの横幅（mm）。事務所用・顧問先回答用で共通
+  x?: number; y?: number  // 事務所用の印刷で、プレビューでマウスで動かした位置（mm）
 }
 export type QItem = { text: string; answered: boolean; answer: string; files?: QFile[]; filesRemoved?: number }
 

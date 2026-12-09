@@ -62,30 +62,71 @@ async function save(wb: Workbook, fileName: string) {
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\r\n]/g, '').replace(/\s+/g, '').slice(0, 40)
 const shortName = (s: string) => safe(s.replace(/株式会社|有限会社|合同会社|一般社団法人|㈱|㈲/g, '')) || safe(s)
 
-// 事務所用：すべての質問と回答・確認の印
-export async function downloadQuestionExcel(info: QExcelInfo, items: QExcelItem[]) {
+// 画像の並べ方：1行ごとに横に並べる。幅は mm → px（96dpi）。横幅の上限を超えたら縮める
+const PX = 96 / 25.4, IGAP = 6, IMAXW = 125 * PX
+type Pic = { f: QFile; w: number; h: number }
+function imageLayout(list: QExcelItem[], images: Record<string, ArrayBuffer>) {
+  const layout: Pic[][] = list.map(it => {
+    let pics = (it.files || []).filter(f => f.kind === 'image' && images[f.path]).map(f => {
+      const w = (f.mm || DEF_MM) * PX
+      return { f, w, h: f.w && f.h ? w * f.h / f.w : w }
+    })
+    const total = pics.reduce((a, x) => a + x.w, 0) + IGAP * Math.max(0, pics.length - 1)
+    if (total > IMAXW) { const k = (IMAXW - IGAP * (pics.length - 1)) / (total - IGAP * (pics.length - 1)); pics = pics.map(x => ({ ...x, w: x.w * k, h: x.h * k })) }
+    return pics
+  })
+  const hasImg = layout.some(p => p.length)
+  const colPx = hasImg ? Math.max(...layout.map(p => p.reduce((a, x) => a + x.w, 0) + IGAP * Math.max(0, p.length - 1))) + 12 : 0
+  return { layout, hasImg, colPx, colWidth: Math.max(10, (colPx - 5) / 7) }
+}
+// 行の高さを画像に合わせ、画像を置く（col0 は 0 始まりの列番号）
+function putImages(wb: Workbook, ws: Worksheet, r: number, col0: number, pics: Pic[], images: Record<string, ArrayBuffer>, minH: number) {
+  const picH = pics.length ? Math.max(...pics.map(x => x.h)) * 0.75 + 8 : 0   // px → pt
+  ws.getRow(r).height = Math.min(409, Math.max(minH, picH))
+  let x = 6
+  for (const pic of pics) {
+    const ext = /\.png$/i.test(pic.f.path) ? 'png' : 'jpeg'
+    const id = wb.addImage({ buffer: images[pic.f.path], extension: ext })
+    const scale = Math.min(1, (409 / 0.75 - 8) / pic.h)   // 行の高さの上限を超えるときは縮める
+    // exceljs の小数の位置指定は幅の換算がずれるため、EMU（1px＝9525）で直接指定する
+    ws.addImage(id, { tl: { nativeCol: col0, nativeColOff: Math.round(x * 9525), nativeRow: r - 1, nativeRowOff: 4 * 9525 } as unknown as { col: number; row: number }, ext: { width: pic.w * scale, height: pic.h * scale }, editAs: 'oneCell' })
+    x += pic.w * scale + IGAP
+  }
+}
+const withOthers = (it: QExcelItem) => {
+  const others = (it.files || []).filter(f => f.kind !== 'image').map(f => f.name)
+  return others.length ? `${it.text}\n（添付：${others.join('、')}）` : it.text
+}
+
+// 事務所用：すべての質問と回答・確認の印。images があれば「添付」の列に画像
+export async function downloadQuestionExcel(info: QExcelInfo, items: QExcelItem[], images: Record<string, ArrayBuffer> = {}) {
   const wb = await newBook()
   const ws = wb.addWorksheet('質問事項')
-  const W = [6, 7, 58, 40]
+  const lay = imageLayout(items, images)
+  const W = lay.hasImg ? [6, 7, 50, lay.colWidth, 36] : [6, 7, 58, 40]
+  const L = lay.hasImg ? 'E' : 'D'
   ws.columns = W.map(width => ({ width }))
-  ws.mergeCells('A1:D1')
+  ws.mergeCells(`A1:${L}1`)
   cellStyle(ws, 1, 1, { bold: true, size: 14, wrap: false }).value = `質問事項　${info.clientName}`
   ws.getRow(1).height = 24
-  ws.mergeCells('A2:D2')
+  ws.mergeCells(`A2:${L}2`)
   cellStyle(ws, 2, 1, { wrap: false }).value =
     `処理月：${info.processMonth}　／　質問日：${info.questionDate}　／　質問者：${info.questioner}　／　区分：${info.category}`
   const H = 4
-  ;['No.', '確認', '質問内容', '回答'].forEach((h, i) => { cellStyle(ws, H, i + 1, { bold: true, center: true, fill: true, border: true }).value = h })
+  ;(lay.hasImg ? ['No.', '確認', '質問内容', '添付', '回答'] : ['No.', '確認', '質問内容', '回答']).forEach((h, i) => { cellStyle(ws, H, i + 1, { bold: true, center: true, fill: true, border: true }).value = h })
+  const ac = lay.hasImg ? 5 : 4   // 回答の列
   items.forEach((it, i) => {
     const r = H + 1 + i
+    const text = withOthers(it)
     cellStyle(ws, r, 1, { center: true, border: true }).value = i + 1
     cellStyle(ws, r, 2, { center: true, border: true, size: 12 }).value = it.answered ? '☑' : '☐'
-    cellStyle(ws, r, 3, { border: true }).value = it.text
-    cellStyle(ws, r, 4, { border: true }).value = it.answer || ''
-    ws.getRow(r).height = rowHeight([{ s: it.text, width: W[2] }, { s: it.answer, width: W[3] }])
+    cellStyle(ws, r, 3, { border: true }).value = text
+    if (lay.hasImg) cellStyle(ws, r, 4, { border: true }).value = ''
+    cellStyle(ws, r, ac, { border: true }).value = it.answer || ''
+    putImages(wb, ws, r, 3, lay.layout[i], images, rowHeight([{ s: text, width: W[2] }, { s: it.answer, width: W[ac - 1] }]))
   })
   ws.views = [{ state: 'frozen', ySplit: H }]
-  setupPrint(ws, 'D')
+  setupPrint(ws, L)
   ws.pageSetup.printTitlesRow = `${H}:${H}`
   await save(wb, `質問事項_${shortName(info.clientName)}_${info.processMonth || info.questionDate}.xlsx`)
 }
@@ -169,21 +210,8 @@ export async function downloadQuestionAnswerSheet(info: QExcelInfo, items: QExce
   if (!list.length) { alert('未回答の質問がありません'); return false }
   const wb = await newBook()
   const ws = wb.addWorksheet('ご確認のお願い')
-  // 画像の並べ方：1行ごとに横に並べる。幅は mm → px（96dpi）
-  const PX = 96 / 25.4, GAP = 6, MAXW = 125 * PX
-  const layout = list.map(it => {
-    let pics = imgsOf(it).filter(f => images[f.path]).map(f => {
-      const w = (f.mm || DEF_MM) * PX
-      const h = f.w && f.h ? w * f.h / f.w : w
-      return { f, w, h }
-    })
-    const total = pics.reduce((a, x) => a + x.w, 0) + GAP * Math.max(0, pics.length - 1)
-    if (total > MAXW) { const k = (MAXW - GAP * (pics.length - 1)) / (total - GAP * (pics.length - 1)); pics = pics.map(x => ({ ...x, w: x.w * k, h: x.h * k })) }
-    return pics
-  })
-  const hasImg = layout.some(p => p.length)
-  const colPx = hasImg ? Math.max(...layout.map(p => p.reduce((a, x) => a + x.w, 0) + GAP * Math.max(0, p.length - 1))) + 12 : 0
-  const W = hasImg ? [6, 46, Math.max(10, (colPx - 5) / 7), 40] : [6, 52, 48]
+  const { layout, hasImg, colWidth } = imageLayout(list, images)
+  const W = hasImg ? [6, 46, colWidth, 40] : [6, 52, 48]
   const L = hasImg ? 'D' : 'C'          // 最後の列
   const prev = hasImg ? 'C' : 'B'
   ws.columns = W.map(width => ({ width }))
@@ -211,24 +239,12 @@ export async function downloadQuestionAnswerSheet(info: QExcelInfo, items: QExce
   ws.getRow(H).height = 20
   list.forEach((it, i) => {
     const r = H + 1 + i
-    const others = (it.files || []).filter(f => f.kind !== 'image').map(f => f.name)
-    const text = others.length ? `${it.text}\n（添付：${others.join('、')}）` : it.text
+    const text = withOthers(it)
     cellStyle(ws, r, 1, { center: true, border: true }).value = i + 1
     cellStyle(ws, r, 2, { border: true }).value = text
     if (hasImg) cellStyle(ws, r, 3, { border: true }).value = ''
     cellStyle(ws, r, hasImg ? 4 : 3, { border: true }).value = ''
-    const pics = layout[i]
-    const picH = pics.length ? Math.max(...pics.map(x => x.h)) * 0.75 + 8 : 0   // px → pt
-    ws.getRow(r).height = Math.min(409, Math.max(54, rowHeight([{ s: text, width: W[1] }]), picH))
-    let x = 6
-    for (const pic of pics) {
-      const ext = /\.png$/i.test(pic.f.path) ? 'png' : 'jpeg'
-      const id = wb.addImage({ buffer: images[pic.f.path], extension: ext })
-      const scale = Math.min(1, (409 / 0.75 - 8) / pic.h)   // 行の高さの上限を超えるときは縮める
-      // exceljs の小数の位置指定は幅の換算がずれるため、EMU（1px＝9525）で直接指定する
-      ws.addImage(id, { tl: { nativeCol: 2, nativeColOff: Math.round(x * 9525), nativeRow: r - 1, nativeRowOff: 4 * 9525 } as unknown as { col: number; row: number }, ext: { width: pic.w * scale, height: pic.h * scale }, editAs: 'oneCell' })
-      x += pic.w * scale + GAP
-    }
+    putImages(wb, ws, r, 2, layout[i], images, Math.max(54, rowHeight([{ s: text, width: W[1] }])))   // 書き込めるよう高めに
   })
   const end = H + list.length + 2
   put(end, 'ご不明な点がございましたら、お気軽にお問い合わせください。', { size: 9.5 })
