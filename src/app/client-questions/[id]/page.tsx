@@ -4,12 +4,13 @@ import { useEffect, useState, use, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 import { ClientQuestion, ClientQuestionAttachment } from '@/lib/types'
-import { ChevronLeft, Trash2, Paperclip, Download, X, Plus, Printer, GripVertical, FileSpreadsheet } from 'lucide-react'
+import { ChevronLeft, Trash2, Paperclip, Download, X, Plus, Printer, GripVertical, FileSpreadsheet, FileText } from 'lucide-react'
 import Link from 'next/link'
 import { usePrintScale, PrintScaleSelect } from '@/lib/printScale'
 import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/unsavedGuard'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { useDragReorder } from '@/lib/useDragReorder'
+import { openAnswerSheetPrint } from '@/lib/questionExcel'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const CATEGORIES = ['月次', '決算', '確定申告', '年末調整', '給与計算', 'その他']
@@ -257,12 +258,18 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
     alert(`${importedItems.length}件の未回答質問を取り込みました`)
   }
 
-  // Excel（事務所用・顧問先回答用）。担当は質問者
+  // Excel・PDF（事務所用・顧問先回答用）。担当は質問者
+  const exportInfo = () => ({
+    clientName: form.client_name || '', questionDate: form.question_date || '', questioner: form.questioner || '',
+    category: form.category || '', processMonth: workYear && workMonth ? `${workYear}年${workMonth}月` : '',
+  })
+  function handleAnswerPdf() {
+    const list = items.filter(it => it.text.trim())
+    if (!list.length) { alert('質問がありません'); return }
+    openAnswerSheetPrint(exportInfo(), list, form.questioner || '')
+  }
   async function handleExcel(kind: 'office' | 'answer') {
-    const info = {
-      clientName: form.client_name || '', questionDate: form.question_date || '', questioner: form.questioner || '',
-      category: form.category || '', processMonth: workYear && workMonth ? `${workYear}年${workMonth}月` : '',
-    }
+    const info = exportInfo()
     const list = items.filter(it => it.text.trim())
     if (!list.length) { alert('質問がありません'); return }
     try {
@@ -387,6 +394,10 @@ ${itemRows}
           <button onClick={() => handleExcel('answer')} title="未回答の質問だけを、顧問先に書き込んでもらう形で出します"
             className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700">
             <FileSpreadsheet size={14} /> 顧問先回答用Excel
+          </button>
+          <button onClick={handleAnswerPdf} title="未回答の質問だけを、顧問先に書き込んでもらう形で印刷用の画面に出します（PDFに保存できます）"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 text-white rounded-lg text-sm hover:bg-rose-700">
+            <FileText size={14} /> 顧問先回答用PDF
           </button>
           <button onClick={remove} className="flex items-center gap-1 text-sm text-red-500 hover:text-red-700">
             <Trash2 size={14} /> 削除

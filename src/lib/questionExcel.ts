@@ -89,6 +89,61 @@ export async function downloadQuestionExcel(info: QExcelInfo, items: QExcelItem[
   await save(wb, `質問事項_${shortName(info.clientName)}_${info.processMonth || info.questionDate}.xlsx`)
 }
 
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const warekiToday = () => new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date())
+
+// 顧問先回答用を印刷用の画面で開く（印刷の画面で「PDFに保存」すれば PDF）。
+// クリックの処理の中ですぐ呼ぶこと（後から開くとポップアップが止められる）
+export function openAnswerSheetPrint(info: QExcelInfo, items: QExcelItem[], sender: string) {
+  const list = items.filter(it => !it.answered)
+  if (!list.length) { alert('未回答の質問がありません'); return false }
+  const w = window.open('', '_blank')
+  if (!w) { alert('印刷用の画面を開けませんでした。ブラウザのポップアップを許可してください'); return false }
+  const br = (s: string) => esc(s).replace(/\r?\n/g, '<br>')
+  const rows = list.map((it, i) => `<tr><td class="no">${i + 1}</td><td class="q">${br(it.text)}</td><td class="a"></td></tr>`).join('')
+  const title = `ご確認のお願い_${shortName(info.clientName)}_${info.processMonth || info.questionDate}`
+  w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm }
+  * { box-sizing: border-box }
+  body { margin: 0; background: #e5e7eb; font-family: "ＭＳ Ｐゴシック","MS PGothic","Yu Gothic","Meiryo",sans-serif; color: #000; font-size: 10.5pt }
+  .sheet { width: 210mm; min-height: 297mm; margin: 10mm auto; padding: 15mm; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2) }
+  .date { text-align: right }
+  .to { font-size: 13pt; font-weight: bold; margin-top: 2mm }
+  .from { text-align: right; line-height: 1.5; margin-top: 2mm }
+  .from .tel { font-size: 9pt }
+  h1 { text-align: center; font-size: 16pt; margin: 8mm 0 6mm }
+  p { margin: 0 0 3mm; line-height: 1.6 }
+  table { width: 100%; border-collapse: collapse; margin-top: 4mm }
+  thead { display: table-header-group }
+  th, td { border: 1px solid #808080; padding: 2mm; vertical-align: top }
+  th { background: #E7E6E6; font-weight: bold; text-align: center }
+  tr { page-break-inside: avoid }
+  td.no { width: 11mm; text-align: center; vertical-align: middle }
+  td.q { width: 52%; line-height: 1.5; word-break: break-all }
+  td.a { height: 26mm }
+  .end { font-size: 9.5pt; margin-top: 4mm }
+  .bar { position: sticky; top: 0; background: #1f2937; color: #fff; padding: 8px 16px; font: 14px sans-serif; display: flex; gap: 12px; align-items: center; z-index: 1 }
+  .bar button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 6px 14px; font-size: 14px; cursor: pointer }
+  @media print { body { background: #fff } .bar { display: none } .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none } }
+</style></head><body>
+<div class="bar"><button onclick="print()">印刷・PDFに保存</button><span>印刷の画面で「送信先」を「PDFに保存」にするとPDFになります。「ヘッダーとフッター」はオフにしてください。</span></div>
+<div class="sheet">
+  <div class="date">${esc(warekiToday())}</div>
+  <div class="to">${esc(info.clientName)}　御中</div>
+  <div class="from">${esc(OFFICE.name)}${sender ? `<br>担当：${esc(sender)}` : ''}<br><span class="tel">TEL ${OFFICE.tel}　FAX ${OFFICE.fax}</span></div>
+  <h1>ご確認のお願い</h1>
+  <p>いつもお世話になっております。${info.processMonth ? `${esc(info.processMonth)}分の` : ''}処理にあたり、下記の点についてご確認をお願いいたします。</p>
+  <p>「ご回答」の欄にご記入のうえ、ご返送くださいますようお願いいたします。</p>
+  <table><thead><tr><th>No.</th><th>ご確認いただきたい内容</th><th>ご回答</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="end">ご不明な点がございましたら、お気軽にお問い合わせください。</div>
+</div>
+<script>window.onload = function () { setTimeout(function () { print() }, 300) }</script>
+</body></html>`)
+  w.document.close()
+  return true
+}
+
 // 顧問先回答用：未回答の質問だけ。回答欄を広く、事務所名・お願いの文を入れる
 export async function downloadQuestionAnswerSheet(info: QExcelInfo, items: QExcelItem[], sender: string) {
   const list = items.filter(it => !it.answered)
