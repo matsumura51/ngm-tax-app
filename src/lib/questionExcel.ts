@@ -1,8 +1,9 @@
 // 質問事項の Excel（事務所用・顧問先回答用）。罫線・折り返し・A4印刷設定のため exceljs を使う
 import type { Workbook, Worksheet, Borders } from 'exceljs'
 import { OFFICE } from '@/lib/coverLetter'
+import type { QFile } from '@/lib/questionFiles'
 
-export type QExcelItem = { text: string; answered: boolean; answer: string }
+export type QExcelItem = { text: string; answered: boolean; answer: string; files?: QFile[] }
 export type QExcelInfo = {
   clientName: string; processMonth: string; questionDate: string; questioner: string; category: string
 }
@@ -94,13 +95,23 @@ const warekiToday = () => new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 
 
 // 顧問先回答用を印刷用の画面で開く（印刷の画面で「PDFに保存」すれば PDF）。
 // クリックの処理の中ですぐ呼ぶこと（後から開くとポップアップが止められる）
-export function openAnswerSheetPrint(info: QExcelInfo, items: QExcelItem[], sender: string) {
+// urls：添付画像の一時URL（あれば質問の横に画像を入れる）
+export const DEF_MM = 50
+export const imgsOf = (it: QExcelItem) => (it.files || []).filter(f => f.kind === 'image')
+const othersOf = (it: QExcelItem) => (it.files || []).filter(f => f.kind !== 'image')
+export function openAnswerSheetPrint(info: QExcelInfo, items: QExcelItem[], sender: string, urls: Record<string, string> = {}) {
   const list = items.filter(it => !it.answered)
   if (!list.length) { alert('未回答の質問がありません'); return false }
   const w = window.open('', '_blank')
   if (!w) { alert('印刷用の画面を開けませんでした。ブラウザのポップアップを許可してください'); return false }
   const br = (s: string) => esc(s).replace(/\r?\n/g, '<br>')
-  const rows = list.map((it, i) => `<tr><td class="no">${i + 1}</td><td class="q">${br(it.text)}</td><td class="a"></td></tr>`).join('')
+  const rows = list.map((it, i) => {
+    const imgs = imgsOf(it).filter(f => urls[f.path])
+    const others = othersOf(it)
+    const note = others.length ? `<div class="note">添付：${others.map(f => esc(f.name)).join('、')}</div>` : ''
+    const pics = imgs.length ? `<div class="imgs">${imgs.map(f => `<img src="${esc(urls[f.path])}" style="width:${f.mm || DEF_MM}mm">`).join('')}</div>` : ''
+    return `<tr><td class="no">${i + 1}</td><td class="q"><div class="qw"><div class="qt">${br(it.text)}${note}</div>${pics}</div></td><td class="a"></td></tr>`
+  }).join('')
   const title = `ご確認のお願い_${shortName(info.clientName)}_${info.processMonth || info.questionDate}`
   w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
@@ -122,6 +133,13 @@ export function openAnswerSheetPrint(info: QExcelInfo, items: QExcelItem[], send
   td.no { width: 11mm; text-align: center; vertical-align: middle }
   td.q { width: 52%; line-height: 1.5; word-break: break-all }
   td.a { height: 26mm }
+  table.img td.q { width: auto }
+  table.img td.a { width: 30% }
+  .qw { display: flex; gap: 2mm; align-items: flex-start }
+  .qt { flex: 1 1 30mm; min-width: 30mm }
+  .imgs { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: 1.5mm; justify-content: flex-end; align-items: flex-start }
+  .imgs img { display: block; border: 1px solid #ccc }
+  .note { font-size: 8.5pt; color: #555; margin-top: 1mm }
   .end { font-size: 9.5pt; margin-top: 4mm }
   .bar { position: sticky; top: 0; background: #1f2937; color: #fff; padding: 8px 16px; font: 14px sans-serif; display: flex; gap: 12px; align-items: center; z-index: 1 }
   .bar button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 6px 14px; font-size: 14px; cursor: pointer }
@@ -135,7 +153,7 @@ export function openAnswerSheetPrint(info: QExcelInfo, items: QExcelItem[], send
   <h1>ご確認のお願い</h1>
   <p>いつもお世話になっております。${info.processMonth ? `${esc(info.processMonth)}分の` : ''}処理にあたり、下記の点についてご確認をお願いいたします。</p>
   <p>「ご回答」の欄にご記入のうえ、ご返送くださいますようお願いいたします。</p>
-  <table><thead><tr><th>No.</th><th>ご確認いただきたい内容</th><th>ご回答</th></tr></thead><tbody>${rows}</tbody></table>
+  <table class="${list.some(it => imgsOf(it).some(f => urls[f.path])) ? 'img' : ''}"><thead><tr><th>No.</th><th>ご確認いただきたい内容</th><th>ご回答</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="end">ご不明な点がございましたら、お気軽にお問い合わせください。</div>
 </div>
 <script>window.onload = function () { setTimeout(function () { print() }, 300) }</script>
@@ -145,45 +163,77 @@ export function openAnswerSheetPrint(info: QExcelInfo, items: QExcelItem[], send
 }
 
 // 顧問先回答用：未回答の質問だけ。回答欄を広く、事務所名・お願いの文を入れる
-export async function downloadQuestionAnswerSheet(info: QExcelInfo, items: QExcelItem[], sender: string) {
+// images：添付画像の中身（パス→データ）。あれば「添付」の列に画像を入れる
+export async function downloadQuestionAnswerSheet(info: QExcelInfo, items: QExcelItem[], sender: string, images: Record<string, ArrayBuffer> = {}) {
   const list = items.filter(it => !it.answered)
   if (!list.length) { alert('未回答の質問がありません'); return false }
   const wb = await newBook()
   const ws = wb.addWorksheet('ご確認のお願い')
-  const W = [6, 52, 48]
+  // 画像の並べ方：1行ごとに横に並べる。幅は mm → px（96dpi）
+  const PX = 96 / 25.4, GAP = 6, MAXW = 125 * PX
+  const layout = list.map(it => {
+    let pics = imgsOf(it).filter(f => images[f.path]).map(f => {
+      const w = (f.mm || DEF_MM) * PX
+      const h = f.w && f.h ? w * f.h / f.w : w
+      return { f, w, h }
+    })
+    const total = pics.reduce((a, x) => a + x.w, 0) + GAP * Math.max(0, pics.length - 1)
+    if (total > MAXW) { const k = (MAXW - GAP * (pics.length - 1)) / (total - GAP * (pics.length - 1)); pics = pics.map(x => ({ ...x, w: x.w * k, h: x.h * k })) }
+    return pics
+  })
+  const hasImg = layout.some(p => p.length)
+  const colPx = hasImg ? Math.max(...layout.map(p => p.reduce((a, x) => a + x.w, 0) + GAP * Math.max(0, p.length - 1))) + 12 : 0
+  const W = hasImg ? [6, 46, Math.max(10, (colPx - 5) / 7), 40] : [6, 52, 48]
+  const L = hasImg ? 'D' : 'C'          // 最後の列
+  const prev = hasImg ? 'C' : 'B'
   ws.columns = W.map(width => ({ width }))
   const today = new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date())
-  const put = (r: number, v: string, o: Parameters<typeof cellStyle>[3] = {}, merge = 'A:C', h?: number) => {
+  const put = (r: number, v: string, o: Parameters<typeof cellStyle>[3] = {}, merge = `A:${L}`, h?: number) => {
     const [a, b] = merge.split(':'); if (a !== b) ws.mergeCells(`${a}${r}:${b}${r}`)
     cellStyle(ws, r, a.charCodeAt(0) - 64, { wrap: false, ...o }).value = v
     if (h) ws.getRow(r).height = h
   }
-  put(1, today, {}, 'A:C')
+  put(1, today)
   ws.getCell('A1').alignment = { horizontal: 'right' }
-  put(2, `${info.clientName}　御中`, { bold: true, size: 13 }, 'A:B', 22)
-  put(3, OFFICE.name, { size: 11 }, 'C:C')
-  ws.getCell('C3').alignment = { horizontal: 'right' }
-  put(4, sender ? `担当：${sender}` : '', {}, 'C:C')
-  ws.getCell('C4').alignment = { horizontal: 'right' }
-  put(5, `TEL ${OFFICE.tel}　FAX ${OFFICE.fax}`, { size: 9 }, 'C:C')
-  ws.getCell('C5').alignment = { horizontal: 'right' }
-  put(7, 'ご確認のお願い', { bold: true, size: 16, center: true }, 'A:C', 28)
-  put(9, `いつもお世話になっております。${info.processMonth ? `${info.processMonth}分の` : ''}処理にあたり、下記の点についてご確認をお願いいたします。`, { wrap: true }, 'A:C', 30)
-  put(10, '「ご回答」の欄にご記入のうえ、ご返送くださいますようお願いいたします。', {}, 'A:C')
+  put(2, `${info.clientName}　御中`, { bold: true, size: 13 }, `A:${prev}`, 22)
+  put(3, OFFICE.name, { size: 11 }, `${L}:${L}`)
+  ws.getCell(`${L}3`).alignment = { horizontal: 'right' }
+  put(4, sender ? `担当：${sender}` : '', {}, `${L}:${L}`)
+  ws.getCell(`${L}4`).alignment = { horizontal: 'right' }
+  put(5, `TEL ${OFFICE.tel}　FAX ${OFFICE.fax}`, { size: 9 }, `${L}:${L}`)
+  ws.getCell(`${L}5`).alignment = { horizontal: 'right' }
+  put(7, 'ご確認のお願い', { bold: true, size: 16, center: true }, undefined, 28)
+  put(9, `いつもお世話になっております。${info.processMonth ? `${info.processMonth}分の` : ''}処理にあたり、下記の点についてご確認をお願いいたします。`, { wrap: true }, undefined, 30)
+  put(10, '「ご回答」の欄にご記入のうえ、ご返送くださいますようお願いいたします。')
   const H = 12
-  ;['No.', 'ご確認いただきたい内容', 'ご回答'].forEach((h, i) => { cellStyle(ws, H, i + 1, { bold: true, center: true, fill: true, border: true }).value = h })
+  const heads = hasImg ? ['No.', 'ご確認いただきたい内容', '添付', 'ご回答'] : ['No.', 'ご確認いただきたい内容', 'ご回答']
+  heads.forEach((h, i) => { cellStyle(ws, H, i + 1, { bold: true, center: true, fill: true, border: true }).value = h })
   ws.getRow(H).height = 20
   list.forEach((it, i) => {
     const r = H + 1 + i
+    const others = (it.files || []).filter(f => f.kind !== 'image').map(f => f.name)
+    const text = others.length ? `${it.text}\n（添付：${others.join('、')}）` : it.text
     cellStyle(ws, r, 1, { center: true, border: true }).value = i + 1
-    cellStyle(ws, r, 2, { border: true }).value = it.text
-    cellStyle(ws, r, 3, { border: true }).value = ''
-    ws.getRow(r).height = Math.max(54, rowHeight([{ s: it.text, width: W[1] }]))   // 書き込めるよう高めに
+    cellStyle(ws, r, 2, { border: true }).value = text
+    if (hasImg) cellStyle(ws, r, 3, { border: true }).value = ''
+    cellStyle(ws, r, hasImg ? 4 : 3, { border: true }).value = ''
+    const pics = layout[i]
+    const picH = pics.length ? Math.max(...pics.map(x => x.h)) * 0.75 + 8 : 0   // px → pt
+    ws.getRow(r).height = Math.min(409, Math.max(54, rowHeight([{ s: text, width: W[1] }]), picH))
+    let x = 6
+    for (const pic of pics) {
+      const ext = /\.png$/i.test(pic.f.path) ? 'png' : 'jpeg'
+      const id = wb.addImage({ buffer: images[pic.f.path], extension: ext })
+      const scale = Math.min(1, (409 / 0.75 - 8) / pic.h)   // 行の高さの上限を超えるときは縮める
+      // exceljs の小数の位置指定は幅の換算がずれるため、EMU（1px＝9525）で直接指定する
+      ws.addImage(id, { tl: { nativeCol: 2, nativeColOff: Math.round(x * 9525), nativeRow: r - 1, nativeRowOff: 4 * 9525 } as unknown as { col: number; row: number }, ext: { width: pic.w * scale, height: pic.h * scale }, editAs: 'oneCell' })
+      x += pic.w * scale + GAP
+    }
   })
   const end = H + list.length + 2
-  put(end, 'ご不明な点がございましたら、お気軽にお問い合わせください。', { size: 9.5 }, 'A:C')
+  put(end, 'ご不明な点がございましたら、お気軽にお問い合わせください。', { size: 9.5 })
   ws.views = [{ state: 'frozen', ySplit: H }]
-  setupPrint(ws, 'C')
+  setupPrint(ws, L)
   ws.pageSetup.printTitlesRow = `${H}:${H}`
   await save(wb, `ご確認のお願い_${shortName(info.clientName)}_${info.processMonth || info.questionDate}.xlsx`)
   return true

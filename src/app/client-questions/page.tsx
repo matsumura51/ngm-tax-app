@@ -7,6 +7,7 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { useSessionState } from '@/lib/useSessionState'
 import { Plus, Search, X, Upload, Trash2 } from 'lucide-react'
 import Link from 'next/link'
+import { requestCleanup } from '@/lib/questionFiles'
 import StaffSelect from '@/components/StaffSelect'
 import { staffKey } from '@/lib/staffName'
 import { useClientPrimaryStaff } from '@/lib/useClientPrimaryStaff'
@@ -35,6 +36,7 @@ export default function ClientQuestionsPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
   useEffect(() => { load() }, [])
+  useEffect(() => { requestCleanup() }, [])   // 登録から3か月たった添付の片付け（1日1回）
 
   async function load(params?: { clientName?: string; status?: string; category?: string; dateFrom?: string; dateTo?: string }) {
     setLoading(true)
@@ -107,6 +109,10 @@ export default function ClientQuestionsPage() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-800">質問事項</h1>
         <div className="flex gap-2">
+          <Link href="/question-templates"
+            className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium">
+            定型文
+          </Link>
           <Link href="/client-questions/import"
             className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium">
             <Upload size={16} /> Evernoteから

@@ -8,13 +8,15 @@ import Link from 'next/link'
 import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/unsavedGuard'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { useDragReorder } from '@/lib/useDragReorder'
+import { QItem } from '@/lib/questionFiles'
+import QuestionItemFiles, { useItemFiles, isFileDrag } from '@/components/QuestionItemFiles'
+import QuestionTemplatePicker from '@/components/QuestionTemplatePicker'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const CATEGORIES = ['月次', '決算', '確定申告', '年末調整', '給与計算', 'その他']
 const YEARS = [2023, 2024, 2025, 2026, 2027]
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
-type QItem = { text: string; answered: boolean; answer: string }
 
 function ClientQuestionNewForm() {
   const router = useRouter()
@@ -25,6 +27,7 @@ function ClientQuestionNewForm() {
   const [suggestions, setSuggestions] = useState<{ matches: { id: string; code: string; name: string }[]; top: number; left: number } | null>(null)
   const [items, setItems] = useState<QItem[]>([{ text: '', answered: false, answer: '' }])
   const drag = useDragReorder(setItems)
+  const itemFiles = useItemFiles(setItems)
   const now = new Date()
   const todayJST = new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().split('T')[0]
   const [workYear, setWorkYear] = useState(String(now.getFullYear()))
@@ -54,7 +57,7 @@ function ClientQuestionNewForm() {
     init()
   }, [])
 
-  useUnsavedGuard(items.some(i => i.text.trim() || i.answer.trim()))
+  useUnsavedGuard(items.some(i => i.text.trim() || i.answer.trim() || (i.files || []).length))
 
   function onClientNameChange(e: React.ChangeEvent<HTMLInputElement>) {
     const text = e.target.value
@@ -148,6 +151,7 @@ function ClientQuestionNewForm() {
   }
 
   async function save() {
+    if (Object.keys(itemFiles.busy).length) { alert('添付の途中です。終わってから保存してください'); return }
     const validItems = items.filter(s => s.text.trim())
     if (validItems.length === 0) { alert('質問内容を1件以上入力してください'); return }
     if (!form.client_name.trim()) { alert('顧客名を入力してください'); return }
@@ -175,7 +179,7 @@ function ClientQuestionNewForm() {
   }
 
   return (
-    <div className="p-6 max-w-2xl">
+    <div className="p-6 max-w-3xl">
       <div className="flex items-center gap-3 mb-6">
         <Link href="/client-questions" onNavigate={e => { if (!confirmLeaveIfDirty()) e.preventDefault() }} className="text-gray-400 hover:text-gray-600"><ChevronLeft size={20} /></Link>
         <h1 className="text-2xl font-bold text-gray-800">質問事項 新規追加</h1>
@@ -247,7 +251,12 @@ function ClientQuestionNewForm() {
           </div>
           <div className="space-y-3">
             {items.map((item, i) => (
-              <div key={i} {...drag.itemProps(i)} className={`rounded-xl border border-gray-200 bg-gray-50 p-3 transition ${drag.itemClass(i)}`}>
+              <div key={i} {...drag.itemProps(i)}
+                onDragOver={e => { if (isFileDrag(e)) { e.preventDefault(); return } drag.itemProps(i).onDragOver(e) }}
+                onDrop={e => { if (isFileDrag(e)) { e.preventDefault(); itemFiles.addFiles(i, e.dataTransfer.files); return } drag.itemProps(i).onDrop(e) }}
+                className={`rounded-xl border border-gray-200 bg-gray-50 p-3 transition ${drag.itemClass(i)}`}>
+                <div className="flex gap-3">
+                <div className="flex-1 min-w-0">
                 <div className="flex items-start gap-2 mb-2">
                   {/* 並べ替えつまみ */}
                   <span {...drag.handleProps(i)} title="ドラッグして並べ替え"
@@ -262,6 +271,9 @@ function ClientQuestionNewForm() {
                     onChange={e => updateItem(i, { text: e.target.value })}
                     placeholder={`質問事項 ${i + 1}`}
                   />
+                  <QuestionTemplatePicker clientKey={form.client_code || ''} hasText={!!item.text.trim()}
+                    onReplace={t => updateItem(i, { text: t })}
+                    onAddNew={t => setItems(prev => [...prev.slice(0, i + 1), { text: t, answered: false, answer: '' }, ...prev.slice(i + 1)])} />
                   {items.length > 1 && (
                     <button type="button" onClick={() => removeItem(i)}
                       className="mt-1 text-gray-300 hover:text-red-400 flex-shrink-0">
@@ -277,6 +289,11 @@ function ClientQuestionNewForm() {
                     onChange={e => updateItem(i, { answer: e.target.value })}
                     placeholder="回答内容（任意）"
                   />
+                </div>
+                </div>
+                <QuestionItemFiles files={item.files || []} busy={itemFiles.busy[i]}
+                  onAdd={fl => itemFiles.addFiles(i, fl)}
+                  onRemove={path => updateItem(i, { files: (item.files || []).filter(f => f.path !== path) })} />
                 </div>
               </div>
             ))}

@@ -11,14 +11,16 @@ import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/u
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { useDragReorder } from '@/lib/useDragReorder'
 import { openAnswerSheetPrint } from '@/lib/questionExcel'
+import { QItem, filePaths, removeDropped, requestCleanup, BUCKET } from '@/lib/questionFiles'
+import QuestionItemFiles, { useItemFiles, isFileDrag } from '@/components/QuestionItemFiles'
+import QuestionTemplatePicker from '@/components/QuestionTemplatePicker'
+import AnswerSheetPreview from '@/components/AnswerSheetPreview'
 
 const ic = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const CATEGORIES = ['月次', '決算', '確定申告', '年末調整', '給与計算', 'その他']
 const STATUSES = ['未回答', '回答済']
 const YEARS = [2023, 2024, 2025, 2026, 2027]
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-
-type QItem = { text: string; answered: boolean; answer: string }
 
 function parseItems(content: string | null | undefined): QItem[] {
   if (!content) return [{ text: '', answered: false, answer: '' }]
@@ -61,6 +63,9 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
   const [form, setForm] = useState<Partial<ClientQuestion>>({})
   const [items, setItems] = useState<QItem[]>([{ text: '', answered: false, answer: '' }])
   const drag = useDragReorder(setItems)
+  const itemFiles = useItemFiles(setItems)
+  const [preview, setPreview] = useState(false)
+  const savedPaths = useRef<string[]>([])
   const [workYear, setWorkYear] = useState('')
   const [workMonth, setWorkMonth] = useState('')
   const [saving, setSaving] = useState(false)
@@ -73,6 +78,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
   const initialSnapshot = useRef<string | null>(null)
 
   useEffect(() => { load() }, [id])
+  useEffect(() => { requestCleanup() }, [])
 
   async function load() {
     const supabase = createClient()
@@ -86,6 +92,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
       setForm(q)
       const parsedItems = parseItems(q.content)
       setItems(parsedItems)
+      savedPaths.current = filePaths(parsedItems)
       const wm = parseWorkMonth(q.work_date)
       setWorkYear(wm.year)
       setWorkMonth(wm.month)
@@ -163,6 +170,8 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
       answer: null,
     }).eq('id', id)
     if (error) { alert('エラー: ' + error.message); setSaving(false); return }
+    // 外した添付を保存庫からも消す
+    await removeDropped(savedPaths.current, filePaths(items)).catch(() => {})
 
     // 回答済みになった項目のテキストを前月以前のレコードにも反映
     const answeredTexts = new Set(
@@ -263,15 +272,19 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
     clientName: form.client_name || '', questionDate: form.question_date || '', questioner: form.questioner || '',
     category: form.category || '', processMonth: workYear && workMonth ? `${workYear}年${workMonth}月` : '',
   })
+  // 未回答の質問に添付があるときは、プレビューで画像の大きさを決めてから出す
+  const needPreview = () => items.some(it => !it.answered && it.text.trim() && (it.files || []).length)
   function handleAnswerPdf() {
     const list = items.filter(it => it.text.trim())
     if (!list.length) { alert('質問がありません'); return }
+    if (needPreview()) { setPreview(true); return }
     openAnswerSheetPrint(exportInfo(), list, form.questioner || '')
   }
   async function handleExcel(kind: 'office' | 'answer') {
     const info = exportInfo()
     const list = items.filter(it => it.text.trim())
     if (!list.length) { alert('質問がありません'); return }
+    if (kind === 'answer' && needPreview()) { setPreview(true); return }
     try {
       const m = await import('@/lib/questionExcel')
       if (kind === 'office') await m.downloadQuestionExcel(info, list)
@@ -334,6 +347,8 @@ ${itemRows}
     if (!confirm('削除しますか？')) return
     const supabase = createClient()
     await supabase.from('client_questions').delete().eq('id', id)
+    const paths = [...new Set([...savedPaths.current, ...filePaths(items)])]
+    if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
     setUnsavedChanges(false)
     router.push('/client-questions')
   }
@@ -372,7 +387,7 @@ ${itemRows}
   if (!question) return <div className="p-6 text-gray-400">読み込み中...</div>
 
   return (
-    <div className="p-6 max-w-2xl">
+    <div className="p-6 max-w-3xl">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <Link href="/client-questions" onNavigate={e => { if (!confirmLeaveIfDirty()) e.preventDefault() }} className="text-gray-400 hover:text-gray-600"><ChevronLeft size={20} /></Link>
@@ -473,7 +488,12 @@ ${itemRows}
           </div>
           <div className="space-y-3">
             {items.map((item, i) => (
-              <div key={i} {...drag.itemProps(i)} className={`rounded-xl border p-3 transition ${item.answered ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'} ${drag.itemClass(i)}`}>
+              <div key={i} {...drag.itemProps(i)}
+                onDragOver={e => { if (isFileDrag(e)) { e.preventDefault(); return } drag.itemProps(i).onDragOver(e) }}
+                onDrop={e => { if (isFileDrag(e)) { e.preventDefault(); itemFiles.addFiles(i, e.dataTransfer.files); return } drag.itemProps(i).onDrop(e) }}
+                className={`rounded-xl border p-3 transition ${item.answered ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'} ${drag.itemClass(i)}`}>
+                <div className="flex gap-3">
+                <div className="flex-1 min-w-0">
                 <div className="flex items-start gap-2 mb-2">
                   {/* 並べ替えつまみ */}
                   <span {...drag.handleProps(i)} title="ドラッグして並べ替え"
@@ -505,6 +525,9 @@ ${itemRows}
                     onChange={e => updateItem(i, { text: e.target.value })}
                     placeholder={`質問事項 ${i + 1}`}
                   />
+                  <QuestionTemplatePicker clientKey={form.client_code || ''} hasText={!!item.text.trim()}
+                    onReplace={t => updateItem(i, { text: t })}
+                    onAddNew={t => setItems(prev => [...prev.slice(0, i + 1), { text: t, answered: false, answer: '' }, ...prev.slice(i + 1)])} />
                   {items.length > 1 && (
                     <button type="button" onClick={() => removeItem(i)}
                       className="mt-1 text-gray-300 hover:text-red-400 flex-shrink-0">
@@ -523,6 +546,11 @@ ${itemRows}
                     onChange={e => updateItem(i, { answer: e.target.value })}
                     placeholder="回答内容を入力（任意）"
                   />
+                </div>
+                </div>
+                <QuestionItemFiles files={item.files || []} removed={item.filesRemoved} busy={itemFiles.busy[i]}
+                  onAdd={fl => itemFiles.addFiles(i, fl)}
+                  onRemove={path => updateItem(i, { files: (item.files || []).filter(f => f.path !== path) })} />
                 </div>
               </div>
             ))}
@@ -574,6 +602,10 @@ ${itemRows}
           </button>
         </div>
       </div>
+
+      {preview && (
+        <AnswerSheetPreview info={exportInfo()} items={items} sender={form.questioner || ''} setItems={setItems} onClose={() => setPreview(false)} />
+      )}
 
       {suggestions && (
         <div style={{ position: 'fixed', top: suggestions.top, left: suggestions.left, minWidth: '260px', zIndex: 9999 }}
