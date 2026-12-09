@@ -48,7 +48,7 @@ export default function ClientQuestionsPage() {
     const df = params?.dateFrom ?? dateFrom
     const dt = params?.dateTo ?? dateTo
     function buildQuery() {
-      let q = supabase.from('client_questions').select('*').order('question_date', { ascending: false })
+      let q = supabase.from('client_questions').select('*').order('question_date', { ascending: false }).order('created_at', { ascending: false })   // 同じ質問日は後から登録したものが上
       if (cn) q = q.ilike('client_name', `%${cn}%`)
       if (st) q = q.eq('status', st)
       if (ca) q = q.eq('category', ca)
