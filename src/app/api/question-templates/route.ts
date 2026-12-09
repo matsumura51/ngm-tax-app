@@ -4,7 +4,7 @@ import { requireUser } from '@/lib/apiAuth'
 import { createClient } from '@supabase/supabase-js'
 
 type Body =
-  | { op: 'save'; id?: string; category: string; body: string; sort_order?: number }
+  | { op: 'save'; id?: string; category: string; title?: string; body: string; sort_order?: number }
   | { op: 'delete'; id: string }
   | { op: 'order'; ids: string[] }
 
@@ -17,13 +17,14 @@ export async function POST(req: NextRequest) {
   if (b.op === 'save') {
     const category = String(b.category || '').trim() || 'その他'
     const body = String(b.body || '').trim()
+    const title = String(b.title || '').trim()
     if (!body) return NextResponse.json({ error: '文を入力してください' }, { status: 400 })
     if (b.id) {
-      const { error } = await db.from('question_templates').update({ category, body }).eq('id', b.id)
+      const { error } = await db.from('question_templates').update({ category, title, body }).eq('id', b.id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     } else {
       const { data: last } = await db.from('question_templates').select('sort_order').order('sort_order', { ascending: false }).limit(1).maybeSingle()
-      const { error } = await db.from('question_templates').insert({ category, body, sort_order: (last?.sort_order ?? 0) + 10 })
+      const { error } = await db.from('question_templates').insert({ category, title, body, sort_order: (last?.sort_order ?? 0) + 10 })
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     }
   } else if (b.op === 'delete') {

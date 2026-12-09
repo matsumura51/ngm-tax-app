@@ -12,7 +12,7 @@ let adminCache: boolean | null = null
 
 export async function loadTemplates(force = false): Promise<QTemplate[]> {
   if (cache && !force) return cache
-  const { data, error } = await createClient().from('question_templates').select('id, category, body, sort_order').order('sort_order')
+  const { data, error } = await createClient().from('question_templates').select('id, category, title, body, sort_order').order('sort_order')
   if (error) throw new Error(error.message)
   cache = data || []
   return cache
@@ -105,7 +105,7 @@ function PickerModal({ clientKey, hasText, onReplace, onAddNew, onClose }: Props
                   {g.list.map(t => (
                     <button key={t.id} type="button" onClick={() => choose(t)}
                       className={`w-full text-left text-sm px-2.5 py-1.5 rounded-lg border ${sel?.id === t.id ? 'border-indigo-400 bg-indigo-50' : 'border-gray-200 hover:bg-gray-50'}`}>
-                      {t.body}
+                      {t.title || t.body}
                     </button>
                   ))}
                 </div>
@@ -115,6 +115,14 @@ function PickerModal({ clientKey, hasText, onReplace, onAddNew, onClose }: Props
           <div className="w-1/2 overflow-y-auto p-4">
             {!sel ? <div className="text-sm text-gray-400">左から定型文を選んでください</div> : (
               <div className="space-y-3">
+                <div>
+                  <div className="font-bold text-gray-800">{sel.title || '定型文'}</div>
+                  <div className="text-sm text-gray-600 mt-1 leading-relaxed">
+                    {sel.body.split(/(\{[^{}]+\})/).map((part, k) => /^\{[^{}]+\}$/.test(part)
+                      ? <span key={k} className="px-0.5 rounded bg-amber-100 text-amber-800">{part}</span>
+                      : <span key={k}>{part}</span>)}
+                  </div>
+                </div>
                 {fields.length === 0 && <div className="text-xs text-gray-500">入力する欄はありません</div>}
                 {fields.map(f => (
                   <div key={f.name}>

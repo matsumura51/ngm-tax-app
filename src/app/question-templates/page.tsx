@@ -14,7 +14,7 @@ const CATS = ['入金', '支払', 'カード・現金', '資料', 'その他']
 export default function QuestionTemplatesPage() {
   const [list, setList] = useState<QTemplate[]>([])
   const [admin, setAdmin] = useState(false)
-  const [edit, setEdit] = useState<{ id?: string; category: string; body: string } | null>(null)
+  const [edit, setEdit] = useState<{ id?: string; category: string; title: string; body: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function reload() { setList(await loadTemplates(true)) }
@@ -57,7 +57,7 @@ export default function QuestionTemplatesPage() {
         <Link href="/client-questions" className="text-gray-400 hover:text-gray-600"><ChevronLeft size={20} /></Link>
         <h1 className="text-2xl font-bold text-gray-800">質問事項の定型文</h1>
         {admin && (
-          <button onClick={() => setEdit({ category: CATS[0], body: '' })} className="ml-auto flex items-center gap-1 px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">
+          <button onClick={() => setEdit({ category: CATS[0], title: '', body: '' })} className="ml-auto flex items-center gap-1 px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">
             <Plus size={14} /> 定型文を追加
           </button>
         )}
@@ -76,6 +76,8 @@ export default function QuestionTemplatesPage() {
               <datalist id="qtpl-cats">{CATS.map(c => <option key={c} value={c} />)}</datalist>
             </div>
             <div className="col-span-3">
+              <label className="block text-xs text-gray-500 mb-1">名前（選ぶときに出る短い名前）</label>
+              <input className={ic + ' mb-2'} value={edit.title} placeholder="例：入金内容の確認" onChange={e => setEdit({ ...edit, title: e.target.value })} />
               <label className="block text-xs text-gray-500 mb-1">文</label>
               <textarea className={ic} rows={2} value={edit.body} onChange={e => setEdit({ ...edit, body: e.target.value })} />
               <div className="text-[11px] text-gray-400 mt-1">入力する欄：{fieldsOf(edit.body).map(f => f.name).join('、') || 'なし'}</div>
@@ -92,12 +94,12 @@ export default function QuestionTemplatesPage() {
         {list.map((t, i) => (
           <div key={t.id} className="flex items-center gap-3 px-4 py-2 text-sm">
             <span className="w-24 text-xs text-gray-500 flex-shrink-0">{t.category}</span>
-            <span className="flex-1">{t.body}</span>
+            <span className="flex-1"><span className="font-medium text-gray-800">{t.title || '（名前なし）'}</span><span className="block text-xs text-gray-500">{t.body}</span></span>
             {admin && (
               <div className="flex items-center gap-1 flex-shrink-0">
                 <button disabled={busy || i === 0} onClick={() => move(i, -1)} className="text-gray-400 hover:text-gray-700 disabled:opacity-30" title="上へ"><ChevronUp size={16} /></button>
                 <button disabled={busy || i === list.length - 1} onClick={() => move(i, 1)} className="text-gray-400 hover:text-gray-700 disabled:opacity-30" title="下へ"><ChevronDown size={16} /></button>
-                <button onClick={() => setEdit({ id: t.id, category: t.category, body: t.body })} className="text-gray-400 hover:text-indigo-600" title="変更"><Pencil size={14} /></button>
+                <button onClick={() => setEdit({ id: t.id, category: t.category, title: t.title || '', body: t.body })} className="text-gray-400 hover:text-indigo-600" title="変更"><Pencil size={14} /></button>
                 <button disabled={busy} onClick={() => { if (confirm('この定型文を削除しますか？')) call({ op: 'delete', id: t.id }) }} className="text-gray-300 hover:text-red-500" title="削除"><Trash2 size={14} /></button>
               </div>
             )}

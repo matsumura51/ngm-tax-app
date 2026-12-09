@@ -1,5 +1,5 @@
 // 質問事項の定型文：{日付}{金額}{相手先}{月}{期間}{通帳}{カード} などの欄に入れると文ができる
-export type QTemplate = { id: string; category: string; body: string; sort_order: number }
+export type QTemplate = { id: string; category: string; title: string; body: string; sort_order: number }
 
 export type FieldKind = 'date' | 'amount' | 'month' | 'period' | 'text'
 export type Field = { name: string; kind: FieldKind; hint: string; history: boolean }

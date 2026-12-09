@@ -14,12 +14,14 @@ export function useItemFiles(setItems: React.Dispatch<React.SetStateAction<QItem
     setBusy(b => ({ ...b, [i]: (b[i] || 0) + list.length }))
     const done: QFile[] = []
     const errs: string[] = []
+    const notes: string[] = []
     for (const f of list) {
-      try { done.push(await uploadQFile(f)) } catch (e) { errs.push(`${f.name}：${e instanceof Error ? e.message : e}`) }
+      try { done.push(...await uploadQFile(f, notes)) } catch (e) { errs.push(`${f.name}：${e instanceof Error ? e.message : e}`) }
     }
     setBusy(b => { const n = { ...b }; n[i] = Math.max(0, (n[i] || 0) - list.length); if (!n[i]) delete n[i]; return n })
     if (done.length) setItems(prev => prev.map((it, idx) => idx === i ? { ...it, files: [...(it.files || []), ...done] } : it))
     if (errs.length) alert('添付できなかったファイルがあります\n' + errs.join('\n'))
+    if (notes.length) alert(notes.join('\n'))
   }
   return { busy, addFiles }
 }
