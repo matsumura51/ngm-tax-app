@@ -70,7 +70,7 @@ export function fill(body: string, values: Record<string, string>): string {
       const fa = fmtDate(a), fb = fmtDate(b)
       out = fa || fb ? `${fa}～${fb}` : ''
     } else out = v.trim()
-    return out || `〇〇（${name}）`
+    return out || name   // 空欄は欄の名前（「支払日」など）をそのまま入れる
   })
 }
 

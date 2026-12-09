@@ -11,7 +11,7 @@ import { confirmLeaveIfDirty, setUnsavedChanges, useUnsavedGuard } from '@/lib/u
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { useDragReorder } from '@/lib/useDragReorder'
 import { openAnswerSheetPrint } from '@/lib/questionExcel'
-import { QItem, filePaths, removeDropped, requestCleanup, BUCKET } from '@/lib/questionFiles'
+import { QItem, filePaths, removeDropped, requestCleanup, BUCKET, signedUrls, DEFAULT_MM } from '@/lib/questionFiles'
 import QuestionItemFiles, { useItemFiles, isFileDrag } from '@/components/QuestionItemFiles'
 import QuestionTemplatePicker from '@/components/QuestionTemplatePicker'
 import AnswerSheetPreview from '@/components/AnswerSheetPreview'
@@ -294,7 +294,14 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
     }
   }
 
-  function handlePrint() {
+  // 添付画像は質問の下に並べる。一時URLを取ってから書き込むので、先に空の画面を開く（後から開くとポップアップが止められる）
+  async function handlePrint() {
+    const w = window.open('', '_blank')
+    if (!w) { alert('印刷用の画面を開けませんでした。ブラウザのポップアップを許可してください'); return }
+    w.document.write('<p style="font-family:sans-serif;color:#666">準備中…</p>')
+    const printed = items.filter(it => it.text.trim())
+    const imgPaths = printed.flatMap(it => (it.files || []).filter(f => f.kind === 'image').map(f => f.path))
+    const urls = imgPaths.length ? await signedUrls(imgPaths).catch(() => ({} as Record<string, string>)) : {}
     const fs = (px: number) => `${Math.round(px * printScale * 10) / 10}px`
     const clientName = form.client_name || ''
     const questionDate = form.question_date || ''
@@ -302,8 +309,15 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
     const category = form.category || ''
     const processMonth = workYear && workMonth ? `${workYear}年${workMonth}月` : ''
 
-    const itemRows = items
-      .filter(it => it.text.trim())
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    const imgsHtml = (it: QItem) => {
+      const imgs = (it.files || []).filter(f => f.kind === 'image' && urls[f.path])
+      const others = (it.files || []).filter(f => f.kind !== 'image')
+      const pics = imgs.map(f => `<img src="${esc(urls[f.path])}" style="width:${f.mm || DEFAULT_MM}mm;border:1px solid #ccc;display:block">`).join('')
+      const note = others.length ? `<div style="font-size:${fs(10)};color:#666">添付：${others.map(f => esc(f.name)).join('、')}</div>` : ''
+      return pics || note ? `<div style="margin:6px 0 0 24px;display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start">${pics}</div>${note ? `<div style="margin-left:24px">${note}</div>` : ''}` : ''
+    }
+    const itemRows = printed
       .map(it => {
         const box = it.answered ? '☑' : '☐'
         const escapedText = it.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')
@@ -315,6 +329,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
             <span style="font-size:${fs(15)};flex-shrink:0;line-height:1.4">${box}</span>
             <span style="font-size:${fs(12)};line-height:1.6">${escapedText}</span>
           </div>${answerHtml}
+          ${imgsHtml(it)}
           <div style="margin-top:8px;margin-left:24px">
             <div style="height:${fs(24)}"></div>
           </div>
@@ -339,8 +354,7 @@ ${itemRows}
 <script>window.onload=function(){window.print()}<\/script>
 </body></html>`
 
-    const w = window.open('', '_blank')
-    if (w) { w.document.write(html); w.document.close() }
+    w.document.open(); w.document.write(html); w.document.close()
   }
 
   async function remove() {
