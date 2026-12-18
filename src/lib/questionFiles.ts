@@ -10,7 +10,9 @@ export type QFile = {
   mm?: number             // 印刷・Excel に出すときの横幅（mm）。事務所用・顧問先回答用で共通
   x?: number; y?: number  // 事務所用の印刷で、プレビューでマウスで動かした位置（mm）
 }
-export type QItem = { text: string; answered: boolean; answer: string; files?: QFile[]; filesRemoved?: number }
+// status：質問ごとのステータス（doing＝対応中・waiting＝先方待ち。回答済みにすると外す）
+export type QStatus = 'doing' | 'waiting'
+export type QItem = { text: string; answered: boolean; answer: string; files?: QFile[]; filesRemoved?: number; status?: QStatus }
 
 export const BUCKET = 'attachments'
 export const QFILE_DIR = 'qitems'

@@ -14,6 +14,7 @@ import { openAnswerSheetPrint } from '@/lib/questionExcel'
 import { QItem, filePaths, removeDropped, requestCleanup, BUCKET } from '@/lib/questionFiles'
 import QuestionItemFiles, { useItemFiles, isFileDrag } from '@/components/QuestionItemFiles'
 import QuestionTemplatePicker from '@/components/QuestionTemplatePicker'
+import { ItemStatusButtons, QuestionViewBar, ShowAnsweredToggle, useQuestionView } from '@/components/QuestionStatus'
 import AnswerSheetPreview from '@/components/AnswerSheetPreview'
 import { openOfficePrint } from '@/lib/questionPrint'
 
@@ -64,6 +65,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
   const [form, setForm] = useState<Partial<ClientQuestion>>({})
   const [items, setItems] = useState<QItem[]>([{ text: '', answered: false, answer: '' }])
   const drag = useDragReorder(setItems)
+  const view = useQuestionView(items)
   const itemFiles = useItemFiles(setItems)
   const [preview, setPreview] = useState<null | 'answer' | 'office'>(null)
   const savedPaths = useRef<string[]>([])
@@ -249,7 +251,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
       const recordItems = parseItems(record.content)
       for (const item of recordItems) {
         if (!item.answered && item.text.trim() && !existingTexts.has(item.text.trim())) {
-          importedItems.push({ text: item.text, answered: false, answer: '' })
+          importedItems.push({ text: item.text, answered: false, answer: '', ...(item.status ? { status: item.status } : {}) })
           existingTexts.add(item.text.trim())
         }
       }
@@ -435,7 +437,8 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
         <div>
           <div className="flex items-center justify-between mb-3">
             <label className="block text-xs font-medium text-gray-500">質問内容・回答</label>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              <ShowAnsweredToggle view={view} />
               <button type="button" onClick={importPrevUnanswered} disabled={importing}
                 className="flex items-center gap-1 text-xs px-2 py-1 bg-orange-50 hover:bg-orange-100 text-orange-600 rounded-lg disabled:opacity-50">
                 {importing ? '取り込み中...' : '前月の未回答を取り込む'}
@@ -446,24 +449,25 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
               </button>
             </div>
           </div>
+          <QuestionViewBar view={view} />
           <div className="space-y-3">
-            {items.map((item, i) => (
-              <div key={i} {...drag.itemProps(i)}
-                onDragOver={e => { if (isFileDrag(e)) { e.preventDefault(); return } drag.itemProps(i).onDragOver(e) }}
-                onDrop={e => { if (isFileDrag(e)) { e.preventDefault(); itemFiles.addFiles(i, e.dataTransfer.files); return } drag.itemProps(i).onDrop(e) }}
+            {view.order.map(i => { const item = items[i]; return (
+              <div key={i} {...(view.dragOff ? {} : drag.itemProps(i))}
+                onDragOver={e => { if (isFileDrag(e)) { e.preventDefault(); return } if (!view.dragOff) drag.itemProps(i).onDragOver(e) }}
+                onDrop={e => { if (isFileDrag(e)) { e.preventDefault(); itemFiles.addFiles(i, e.dataTransfer.files); return } if (!view.dragOff) drag.itemProps(i).onDrop(e) }}
                 className={`rounded-xl border p-3 transition ${item.answered ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'} ${drag.itemClass(i)}`}>
                 <div className="flex gap-3">
                 <div className="flex-1 min-w-0">
                 <div className="flex items-start gap-2 mb-2">
                   {/* 並べ替えつまみ */}
-                  <span {...drag.handleProps(i)} title="ドラッグして並べ替え"
-                    className="mt-0.5 text-gray-300 hover:text-gray-500 cursor-grab active:cursor-grabbing flex-shrink-0 select-none">
+                  <span {...(view.dragOff ? {} : drag.handleProps(i))} title={view.dragOff ? '絞り込み・並べ替え中は並べ替えできません' : 'ドラッグして並べ替え'}
+                    className={`mt-0.5 text-gray-300 flex-shrink-0 select-none ${view.dragOff ? 'opacity-40 cursor-not-allowed' : 'hover:text-gray-500 cursor-grab active:cursor-grabbing'}`}>
                     <GripVertical size={18} />
                   </span>
                   {/* チェックボックス */}
                   <button
                     type="button"
-                    onClick={() => updateItem(i, { answered: !item.answered })}
+                    onClick={() => updateItem(i, item.answered ? { answered: false } : { answered: true, status: undefined })}
                     className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition ${
                       item.answered ? 'bg-green-500 border-green-500 text-white' : 'border-gray-400 bg-white hover:border-green-400'
                     }`}
@@ -485,6 +489,7 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
                     onChange={e => updateItem(i, { text: e.target.value })}
                     placeholder={`質問事項 ${i + 1}`}
                   />
+                  {!item.answered && <ItemStatusButtons status={item.status} onChange={s => updateItem(i, { status: s })} />}
                   <QuestionTemplatePicker clientKey={form.client_code || ''} hasText={!!item.text.trim()}
                     onReplace={t => updateItem(i, { text: t })}
                     onAddNew={t => setItems(prev => [...prev.slice(0, i + 1), { text: t, answered: false, answer: '' }, ...prev.slice(i + 1)])} />
@@ -513,7 +518,8 @@ export default function ClientQuestionDetailPage({ params }: { params: Promise<{
                   onRemove={path => updateItem(i, { files: (item.files || []).filter(f => f.path !== path) })} />
                 </div>
               </div>
-            ))}
+            )})}
+            {view.order.length === 0 && <div className="text-xs text-gray-400 py-4 text-center border border-dashed border-gray-200 rounded-lg">表示する質問がありません（絞り込み・回答済みの表示を確認してください）</div>}
           </div>
         </div>
 
