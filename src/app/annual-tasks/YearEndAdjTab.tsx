@@ -6,6 +6,7 @@ import { Search, Printer, CheckCircle, Circle, X, AlertTriangle } from 'lucide-r
 import { YearEndAdjRecord } from '@/lib/types'
 import * as XLSX from 'xlsx'
 import { staffKey } from '@/lib/staffName'
+import { useColumnTable, ColDef } from '@/components/ColumnFilter'
 
 const ic = 'border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-400 w-full'
 const PAYMENT_METHODS = ['', 'ダイレクト', '納付書', 'クレジット', 'ネットバンク', 'e-Tax']
@@ -17,6 +18,33 @@ function parseAmt(s: string) { return parseInt(s.normalize('NFKC').replace(/[^0-
 function fmtDisplay(n: number) { return n > 0 ? n.toLocaleString('ja-JP') + '円' : <span className="text-gray-300">—</span> }
 
 type FormData = Omit<YearEndAdjRecord, 'id' | 'created_at'>
+
+// 一覧の列ごとの絞り込み・並べ替え
+const COLS: ColDef<YearEndAdjRecord>[] = [
+  { key: 'client_code', kind: 'text', get: r => r.client_code },
+  { key: 'client_name', kind: 'text', get: r => r.client_name },
+  { key: 'staff_name', kind: 'select', get: r => r.staff_name },
+  { key: 'input_staff', kind: 'select', get: r => r.input_staff },
+  { key: 'material_distributed_at', kind: 'date', get: r => r.material_distributed_at },
+  { key: 'material_received_at', kind: 'date', get: r => r.material_received_at },
+  { key: 'material_scanned', kind: 'bool', get: r => r.material_scanned },
+  { key: 'director_confirmed_at', kind: 'date', get: r => r.director_confirmed_at },
+  { key: 'payment_method', kind: 'select', get: r => r.payment_method },
+  { key: 'payment_note', kind: 'text', get: r => r.payment_note },
+  { key: 'sent_filed_at', kind: 'date', get: r => r.sent_filed_at },
+  { key: 'payment_due_at', kind: 'date', get: r => r.payment_due_at, yes: 'あり', no: 'なし' },
+  { key: 'tax_amount', kind: 'amount', get: r => r.tax_amount },
+  { key: 'payment_confirmed_at', kind: 'date', get: r => r.payment_confirmed_at },
+  { key: 'direct_payment_confirmed_at', kind: 'date', get: r => r.direct_payment_confirmed_at },
+  { key: 'houjin_chosho', kind: 'bool', get: r => r.houjin_chosho, yes: '有', no: '無' },
+  { key: 'salary_report', kind: 'bool', get: r => r.salary_report },
+  { key: 'depreciation_assets', kind: 'bool', get: r => r.depreciation_assets, yes: '有', no: '無' },
+  { key: 'returned', kind: 'bool', get: r => r.returned },
+  { key: 'return_method', kind: 'select', get: r => r.return_method },
+  { key: 'notes', kind: 'text', get: r => r.notes },
+  { key: 'next_year_notes', kind: 'text', get: r => r.next_year_notes },
+  { key: 'status', kind: 'bool', get: r => r.status === '完了', yes: '完了', no: '未完了' },
+]
 
 function emptyForm(year: number): FormData {
   return {
@@ -57,6 +85,8 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
   const [staffList, setStaffList] = useState<string[]>([])
   const [allUsers, setAllUsers] = useState<{ name: string; division: string | null }[]>([])
   const [filterDivision, setFilterDivision] = useState('')
+  // 列ごとの絞り込み・並べ替え（このパソコンに覚える）
+  const ct = useColumnTable<YearEndAdjRecord>('year-end-adj', COLS)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -141,13 +171,13 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
   const staffFilterOptions = Array.from(new Set(records.map(r => r.staff_name).filter((n): n is string => !!n && (!staffInDivision || staffInDivision.has(staffKey(n)))))).sort()
 
   const normFilterName = filterName.normalize('NFKC')
-  const filtered = records.filter(r => {
+  const filtered = ct.apply(records.filter(r => {
     if (filterStatus !== '全て' && r.status !== filterStatus) return false
     if (normFilterName && !r.client_name.normalize('NFKC').includes(normFilterName) && !(r.client_code || '').normalize('NFKC').includes(normFilterName)) return false
     if (filterDivision && staffInDivision && !staffInDivision.has(staffKey(r.staff_name))) return false
     if (filterStaff && staffKey(r.staff_name) !== staffKey(filterStaff)) return false
     return true
-  })
+  }))
 
   const doneCount = filtered.filter(r => r.status === '完了').length
   const totalTax = filtered.reduce((s, r) => s + (r.tax_amount || 0), 0)
@@ -270,6 +300,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
             </button>
           ))}
         </div>
+        {records.length > 0 && ct.clearButton()}
         <span className="text-sm text-gray-500 ml-1">
           完了 <span className="font-bold text-green-600">{doneCount}</span> / {filtered.length}件
           {totalTax > 0 && <span className="ml-3 text-gray-600">納税額合計：<span className="font-bold">{totalTax.toLocaleString('ja-JP')}円</span></span>}
@@ -288,38 +319,66 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
 
       {/* テーブル */}
       <div className="bg-white rounded-xl shadow overflow-x-auto">
-        {filtered.length === 0 ? (
+        {records.length === 0 ? (
           <div className="text-center py-12 text-gray-400">データがありません</div>
         ) : (
           <table className="text-xs w-full" style={{ minWidth: '1600px' }}>
             <thead className="bg-gray-50 text-gray-500 border-b">
               <tr>
-                <th className="px-2 py-2 text-left w-16 sticky left-0 bg-gray-50 z-10">顧客CD</th>
-                <th className="px-2 py-2 text-left w-36 sticky left-16 bg-gray-50 z-10">顧客名</th>
-                <th className="px-2 py-2 text-center w-20">担当者</th>
-                <th className="px-2 py-2 text-center w-20">入力担当</th>
-                <th className="px-2 py-2 text-center w-22">資料配布</th>
-                <th className="px-2 py-2 text-center w-22">資料預り</th>
-                <th className="px-2 py-2 text-center w-14">スキャン</th>
-                <th className="px-2 py-2 text-center w-22">所長確認</th>
-                <th className="px-2 py-2 text-center w-22">納付方法</th>
-                <th className="px-2 py-2 text-center w-20">納付備考</th>
-                <th className="px-2 py-2 text-center w-24">発送・申告日</th>
-                <th className="px-2 py-2 text-center w-22">納付期日</th>
-                <th className="px-2 py-2 text-right w-24">納税額</th>
-                <th className="px-2 py-2 text-center w-24">納付確認</th>
-                <th className="px-2 py-2 text-center w-24">ダイレクト確認</th>
-                <th className="px-2 py-2 text-center w-14">法調</th>
-                <th className="px-2 py-2 text-center w-14">給与</th>
-                <th className="px-2 py-2 text-center w-14">償却</th>
-                <th className="px-2 py-2 text-center w-14">返却</th>
-                <th className="px-2 py-2 text-center w-22">返却方法</th>
-                <th className="px-2 py-2 text-left w-32">備考</th>
-                <th className="px-2 py-2 text-left w-28">翌年引継</th>
-                <th className="px-2 py-2 text-center w-14">完了</th>
+                <th className="px-2 py-2 text-left w-16 sticky left-0 bg-gray-50 z-10">{ct.sortLabel('client_code', '顧客CD')}</th>
+                <th className="px-2 py-2 text-left w-36 sticky left-16 bg-gray-50 z-10">{ct.sortLabel('client_name', '顧客名')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('staff_name', '担当者')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('input_staff', '入力担当')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('material_distributed_at', '資料配布')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('material_received_at', '資料預り')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('material_scanned', 'スキャン')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('director_confirmed_at', '所長確認')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('payment_method', '納付方法')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('payment_note', '納付備考')}</th>
+                <th className="px-2 py-2 text-center w-24">{ct.sortLabel('sent_filed_at', '発送・申告日')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('payment_due_at', '納付期日')}</th>
+                <th className="px-2 py-2 text-right w-24">{ct.sortLabel('tax_amount', '納税額')}</th>
+                <th className="px-2 py-2 text-center w-24">{ct.sortLabel('payment_confirmed_at', '納付確認')}</th>
+                <th className="px-2 py-2 text-center w-24">{ct.sortLabel('direct_payment_confirmed_at', 'ダイレクト確認')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('houjin_chosho', '法調')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('salary_report', '給与')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('depreciation_assets', '償却')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('returned', '返却')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('return_method', '返却方法')}</th>
+                <th className="px-2 py-2 text-left w-32">{ct.sortLabel('notes', '備考')}</th>
+                <th className="px-2 py-2 text-left w-28">{ct.sortLabel('next_year_notes', '翌年引継')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('status', '完了')}</th>
+              </tr>
+              <tr>
+                <th className="px-1 pb-1.5 text-left sticky left-0 bg-gray-50 z-10">{ct.filter('client_code', records)}</th>
+                <th className="px-1 pb-1.5 text-left sticky left-16 bg-gray-50 z-10">{ct.filter('client_name', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('staff_name', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('input_staff', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('material_distributed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('material_received_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('material_scanned', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('director_confirmed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('payment_method', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('payment_note', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('sent_filed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('payment_due_at', records)}</th>
+                <th className="px-1 pb-1.5 text-right ">{ct.filter('tax_amount', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('payment_confirmed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('direct_payment_confirmed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('houjin_chosho', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('salary_report', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('depreciation_assets', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('returned', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('return_method', records)}</th>
+                <th className="px-1 pb-1.5 text-left ">{ct.filter('notes', records)}</th>
+                <th className="px-1 pb-1.5 text-left ">{ct.filter('next_year_notes', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('status', records)}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
+              {filtered.length === 0 && (
+                <tr><td colSpan={23} className="text-center py-8 text-gray-400">条件に合うデータがありません</td></tr>
+              )}
               {filtered.map((rec, idx) => {
                 const hasNextYear = !!rec.next_year_notes
                 return (

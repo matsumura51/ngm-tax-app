@@ -6,6 +6,7 @@ import { Search, Printer, X, AlertTriangle, Sparkles, ChevronDown, ChevronUp } f
 import { TaxReturnRecord } from '@/lib/types'
 import * as XLSX from 'xlsx'
 import { staffKey } from '@/lib/staffName'
+import { useColumnTable, ColDef } from '@/components/ColumnFilter'
 
 const ic = 'border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-400 w-full'
 const STATUSES = ['未着手', '入力中', '申告書作成中', '完了', '返却完了']
@@ -16,6 +17,31 @@ const RETURN_METHODS = ['', '郵送', '訪問時', '来所時', '決算資料と
 const E_FILING_PDF_OPTIONS = ['', '未', '完了']
 
 type FormData = Omit<TaxReturnRecord, 'id' | 'created_at'>
+
+// 一覧の列ごとの絞り込み・並べ替え
+const COLS: ColDef<TaxReturnRecord>[] = [
+  { key: 'client_code', kind: 'text', get: r => r.client_code },
+  { key: 'client_name', kind: 'text', get: r => r.client_name },
+  { key: 'staff_name', kind: 'select', get: r => r.staff_name },
+  { key: 'input_staff', kind: 'select', get: r => r.input_staff },
+  { key: 'doc_received_at', kind: 'date', get: r => r.doc_received_at },
+  { key: 'data_input_completed_at', kind: 'date', get: r => r.data_input_completed_at },
+  { key: 'tax_type', kind: 'select', get: r => r.tax_type },
+  { key: 'income_category', kind: 'select', get: r => r.income_category },
+  { key: 'consumption_tax', kind: 'bool', get: r => r.consumption_tax, yes: '有', no: '無' },
+  { key: 'return_completed_at', kind: 'date', get: r => r.return_completed_at },
+  { key: 'accountant_check_at', kind: 'date', get: r => r.accountant_check_at },
+  { key: 'e_filing_at', kind: 'date', get: r => r.e_filing_at },
+  { key: 'e_filing_pdf', kind: 'select', get: r => r.e_filing_pdf },
+  { key: 'payment_method', kind: 'select', get: r => r.payment_method },
+  { key: 'tax_fee', kind: 'amount', get: r => r.tax_fee },
+  { key: 'general_ledger_pdf', kind: 'bool', get: r => r.general_ledger_pdf, yes: '有', no: '無' },
+  { key: 'doc_returned', kind: 'bool', get: r => r.doc_returned },
+  { key: 'return_method', kind: 'select', get: r => r.return_method },
+  { key: 'notes', kind: 'text', get: r => r.notes },
+  { key: 'next_year_notes', kind: 'text', get: r => r.next_year_notes },
+  { key: 'status', kind: 'select', get: r => r.status, order: STATUSES },
+]
 
 function emptyForm(year: number): FormData {
   return {
@@ -64,6 +90,8 @@ export default function TaxReturnTab({ year, openCode }: Props) {
   const [staffList, setStaffList] = useState<string[]>([])
   const [allUsers, setAllUsers] = useState<{ name: string; division: string | null }[]>([])
   const [filterDivision, setFilterDivision] = useState('')
+  // 列ごとの絞り込み・並べ替え（このパソコンに覚える）
+  const ct = useColumnTable<TaxReturnRecord>('tax-return', COLS)
   const [checklistText, setChecklistText] = useState<string | null>(null)
   const [checklistLoading, setChecklistLoading] = useState(false)
   const [checklistError, setChecklistError] = useState<string | null>(null)
@@ -177,7 +205,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
   const staffFilterOptions = Array.from(new Set(records.map(r => r.staff_name).filter((n): n is string => !!n && (!staffInDivision || staffInDivision.has(staffKey(n)))))).sort()
 
   const normFilterName = filterName.normalize('NFKC')
-  const filtered = records.filter(r => {
+  const filtered = ct.apply(records.filter(r => {
     if (filterStatus !== '全て' && filterStatus === '完了系') {
       if (!DONE_STATUSES.includes(r.status)) return false
     } else if (filterStatus !== '全て' && filterStatus !== '完了系') {
@@ -187,7 +215,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
     if (filterDivision && staffInDivision && !staffInDivision.has(staffKey(r.staff_name))) return false
     if (filterStaff && staffKey(r.staff_name) !== staffKey(filterStaff)) return false
     return true
-  })
+  }))
 
   const doneCount = filtered.filter(r => DONE_STATUSES.includes(r.status)).length
   const nextYearCount = filtered.filter(r => r.next_year_notes).length
@@ -310,6 +338,7 @@ export default function TaxReturnTab({ year, openCode }: Props) {
             </button>
           ))}
         </div>
+        {records.length > 0 && ct.clearButton()}
         <span className="text-sm text-gray-500 ml-1">
           完了 <span className="font-bold text-green-600">{doneCount}</span> / {filtered.length}件
           <span className="ml-3">報酬合計（税抜） <span className="font-bold text-gray-700">{feeTotal.toLocaleString('ja-JP')}</span>円</span>
@@ -331,36 +360,62 @@ export default function TaxReturnTab({ year, openCode }: Props) {
 
       {/* テーブル */}
       <div className="bg-white rounded-xl shadow overflow-x-auto">
-        {filtered.length === 0 ? (
+        {records.length === 0 ? (
           <div className="text-center py-12 text-gray-400">データがありません</div>
         ) : (
           <table className="text-xs w-full" style={{ minWidth: '1700px' }}>
             <thead className="bg-blue-50 text-gray-500 border-b">
               <tr>
-                <th className="px-2 py-2 text-left w-16 sticky left-0 bg-blue-50 z-10">顧客CD</th>
-                <th className="px-2 py-2 text-left w-36 sticky left-16 bg-blue-50 z-10">顧客名</th>
-                <th className="px-2 py-2 text-center w-20">担当者</th>
-                <th className="px-2 py-2 text-center w-20">入力担当</th>
-                <th className="px-2 py-2 text-center w-22">書類預り</th>
-                <th className="px-2 py-2 text-center w-22">入力完了</th>
-                <th className="px-2 py-2 text-center w-16">申告種別</th>
-                <th className="px-2 py-2 text-center w-18">所得区分</th>
-                <th className="px-2 py-2 text-center w-14">消費税</th>
-                <th className="px-2 py-2 text-center w-22">申告書完了</th>
-                <th className="px-2 py-2 text-center w-22">税理士確認</th>
-                <th className="px-2 py-2 text-center w-22">電子送信</th>
-                <th className="px-2 py-2 text-center w-14">PDF</th>
-                <th className="px-2 py-2 text-center w-22">納付方法</th>
-                <th className="px-2 py-2 text-right w-24 whitespace-nowrap">報酬(税抜)</th>
-                <th className="px-2 py-2 text-center w-14">元帳PDF</th>
-                <th className="px-2 py-2 text-center w-14">書類返却</th>
-                <th className="px-2 py-2 text-center w-20">返却方法</th>
-                <th className="px-2 py-2 text-left w-28">備考</th>
-                <th className="px-2 py-2 text-left w-28">翌年引継</th>
-                <th className="px-2 py-2 text-center w-20">進捗</th>
+                <th className="px-2 py-2 text-left w-16 sticky left-0 bg-blue-50 z-10">{ct.sortLabel('client_code', '顧客CD')}</th>
+                <th className="px-2 py-2 text-left w-36 sticky left-16 bg-blue-50 z-10">{ct.sortLabel('client_name', '顧客名')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('staff_name', '担当者')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('input_staff', '入力担当')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('doc_received_at', '書類預り')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('data_input_completed_at', '入力完了')}</th>
+                <th className="px-2 py-2 text-center w-16">{ct.sortLabel('tax_type', '申告種別')}</th>
+                <th className="px-2 py-2 text-center w-18">{ct.sortLabel('income_category', '所得区分')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('consumption_tax', '消費税')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('return_completed_at', '申告書完了')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('accountant_check_at', '税理士確認')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('e_filing_at', '電子送信')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('e_filing_pdf', 'PDF')}</th>
+                <th className="px-2 py-2 text-center w-22">{ct.sortLabel('payment_method', '納付方法')}</th>
+                <th className="px-2 py-2 text-right w-24 whitespace-nowrap">{ct.sortLabel('tax_fee', '報酬(税抜)')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('general_ledger_pdf', '元帳PDF')}</th>
+                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('doc_returned', '書類返却')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('return_method', '返却方法')}</th>
+                <th className="px-2 py-2 text-left w-28">{ct.sortLabel('notes', '備考')}</th>
+                <th className="px-2 py-2 text-left w-28">{ct.sortLabel('next_year_notes', '翌年引継')}</th>
+                <th className="px-2 py-2 text-center w-20">{ct.sortLabel('status', '進捗')}</th>
+              </tr>
+              <tr>
+                <th className="px-1 pb-1.5 text-left sticky left-0 bg-blue-50 z-10">{ct.filter('client_code', records)}</th>
+                <th className="px-1 pb-1.5 text-left sticky left-16 bg-blue-50 z-10">{ct.filter('client_name', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('staff_name', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('input_staff', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('doc_received_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('data_input_completed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('tax_type', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('income_category', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('consumption_tax', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('return_completed_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('accountant_check_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('e_filing_at', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('e_filing_pdf', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('payment_method', records)}</th>
+                <th className="px-1 pb-1.5 text-right ">{ct.filter('tax_fee', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('general_ledger_pdf', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('doc_returned', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('return_method', records)}</th>
+                <th className="px-1 pb-1.5 text-left ">{ct.filter('notes', records)}</th>
+                <th className="px-1 pb-1.5 text-left ">{ct.filter('next_year_notes', records)}</th>
+                <th className="px-1 pb-1.5 text-center ">{ct.filter('status', records)}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
+              {filtered.length === 0 && (
+                <tr><td colSpan={21} className="text-center py-8 text-gray-400">条件に合うデータがありません</td></tr>
+              )}
               {filtered.map((rec, idx) => {
                 const hasNextYear = !!rec.next_year_notes
                 const isDone = DONE_STATUSES.includes(rec.status)
