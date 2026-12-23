@@ -1,5 +1,5 @@
 // 送付状を印刷用の画面（A4・Word と同じ配置）で開く。ブラウザの印刷で「PDFに保存」すれば PDF になる
-import { CoverData, CoverItem, FAX_CHECKS, OFFICE, recipientLines, warekiDate } from '@/lib/coverLetter'
+import { CoverData, CoverItem, FAX_CHECKS, OFFICE, bullet, recipientLines, warekiDate } from '@/lib/coverLetter'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const MARGIN_LR = 20, PAGE_TOP = 10
@@ -17,12 +17,12 @@ function p(text: string, o: PO = {}) {
 }
 const blank = (n = 1) => Array.from({ length: n }, () => p('')).join('')
 
-// 書類名は入力したまま（「・」は付けない）。書類が空なら何も出さない
+// 書類名の頭に「・」（自分で入れたものには足さない）。書類が空なら何も出さない
 function items(list: CoverItem[], indent = 10) {
   const rows = list.filter(i => i.name.trim())
   return rows.map(i => {
     const q = i.qty.trim(), qty = q ? (/^\d+$/.test(q) ? `${q}部` : q) : ''
-    return `<div class="item" style="margin-left:${indent}mm;width:${CONTENT_W - 15 - indent}mm"><span>${esc(i.name.trim())}</span><span>${esc(qty)}</span></div>`
+    return `<div class="item" style="margin-left:${indent}mm;width:${CONTENT_W - 15 - indent}mm"><span>${esc(bullet(i.name))}</span><span>${esc(qty)}</span></div>`
   }).join('')
 }
 const hasItems = (d: CoverData) => d.items.some(i => i.name.trim())
