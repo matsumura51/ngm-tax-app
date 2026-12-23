@@ -41,7 +41,8 @@ export interface CoverData {
   pages: string           // 送付枚数（FAX）
   checks: string[]        // FAX のチェック欄
   items: CoverItem[]
-  note: string            // 連絡事項・備考
+  note: string            // 連絡事項・備考（「以上」の下に見出しを付けて入れる）
+  noteLabel?: string      // 備考の見出し：備考／連絡事項（空なら FAX は連絡事項、ほかは備考）
   // 窓付き封筒：宛名の位置（用紙の上端・左端から mm）
   windowTop: number
   windowLeft: number
@@ -106,8 +107,12 @@ function itemParas(items: CoverItem[], indentMm = 10): Paragraph[] {
   }))
 }
 
-function noteParas(note: string, indentMm = 0): Paragraph[] {
-  return note.trim() ? note.split(/\r?\n/).map(l => para(l, { indentMm })) : []
+export const NOTE_LABELS = ['備考', '連絡事項']
+export const noteLabelOf = (d: Pick<CoverData, 'kind' | 'noteLabel'>) => d.noteLabel || (d.kind === 'fax' ? '連絡事項' : '備考')
+// 「以上」の下：1行あけて見出し（備考／連絡事項）、その下に1文字下げて入力した改行のとおり
+function noteParas(d: CoverData): Paragraph[] {
+  if (!d.note.trim()) return []
+  return [...blank(1), para(noteLabelOf(d)), ...d.note.replace(/\s+$/, '').split(/\r?\n/).map(l => para(l, { indentMm: 4 }))]
 }
 
 // 差出人（事務所名・担当者・住所・TEL・FAX）右寄せのかたまり
@@ -134,9 +139,9 @@ function letterBody(d: CoverData): Paragraph[] {
     para('敬具', { align: 'right' }),
     para('記', { align: 'center', before: 6, after: 6 }),
     ...itemParas(d.items),
-    ...(d.note.trim() ? [...(d.items.some(i => i.name.trim()) ? blank(1) : []), ...noteParas(d.note, 10)] : []),
     ...blank(1),
     para('以上', { align: 'right' }),
+    ...noteParas(d),
   ]
 }
 
@@ -253,9 +258,9 @@ function faxDoc(d: CoverData): (Paragraph | Table)[] {
     para('　下記の書類をＦＡＸしますので、ご査収お願い致します。'),
     ...blank(1),
     ...itemParas(d.items),
-    ...(d.note.trim() ? [...(d.items.some(i => i.name.trim()) ? blank(1) : []), ...noteParas(d.note, 5)] : []),
     ...blank(1),
     para('　以上よろしくお願い致します。'),
+    ...noteParas(d),
   ]
 }
 

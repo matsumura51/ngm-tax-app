@@ -1,5 +1,5 @@
 // 送付状を印刷用の画面（A4・Word と同じ配置）で開く。ブラウザの印刷で「PDFに保存」すれば PDF になる
-import { CoverData, CoverItem, FAX_CHECKS, OFFICE, bullet, recipientLines, warekiDate } from '@/lib/coverLetter'
+import { CoverData, CoverItem, FAX_CHECKS, OFFICE, bullet, noteLabelOf, recipientLines, warekiDate } from '@/lib/coverLetter'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const MARGIN_LR = 20, PAGE_TOP = 10
@@ -25,8 +25,8 @@ function items(list: CoverItem[], indent = 10) {
     return `<div class="item" style="margin-left:${indent}mm;width:${CONTENT_W - 15 - indent}mm"><span>${esc(bullet(i.name))}</span><span>${esc(qty)}</span></div>`
   }).join('')
 }
-const hasItems = (d: CoverData) => d.items.some(i => i.name.trim())
-const note = (s: string, indent = 0) => s.trim() ? s.split(/\r?\n/).map(l => p(l, { indent })).join('') : ''
+// 「以上」の下：1行あけて見出し（備考／連絡事項）、その下に1文字下げて入力した改行のとおり
+const note = (d: CoverData) => d.note.trim() ? blank(1) + p(noteLabelOf(d)) + d.note.replace(/\s+$/, '').split(/\r?\n/).map(l => p(l, { indent: 4 })).join('') : ''
 
 function sender(d: CoverData) {
   return [
@@ -50,9 +50,9 @@ function body(d: CoverData) {
     p('敬具', { align: 'right' }),
     p('記', { align: 'center', before: 6, after: 6 }),
     items(d.items),
-    d.note.trim() ? (hasItems(d) ? blank(1) : '') + note(d.note, 10) : '',
     blank(1),
     p('以上', { align: 'right' }),
+    note(d),
   ].join('')
 }
 
@@ -98,7 +98,7 @@ function faxPage(d: CoverData) {
   return `<div class="page" style="padding-top:20mm">${header}<div style="height:4pt"></div><div class="dbl"></div><div style="height:6pt"></div>${info}${checks}`
     + p('■ 連絡事項', { gothic: true, bold: true, before: 10, after: 6 })
     + p('　お世話になっております。') + p('　下記の書類をＦＡＸしますので、ご査収お願い致します。') + blank(1)
-    + items(d.items) + (d.note.trim() ? (hasItems(d) ? blank(1) : '') + note(d.note, 5) : '') + blank(1) + p('　以上よろしくお願い致します。') + '</div>'
+    + items(d.items) + blank(1) + p('　以上よろしくお願い致します。') + note(d) + '</div>'
 }
 
 const pageHtml = (d: CoverData) => d.kind === 'fax' ? faxPage(d) : d.kind === 'window' ? windowPage(d) : normalPage(d)

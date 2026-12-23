@@ -5,7 +5,7 @@ import { Download, Eye, FileText, Plus, Trash2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import {
-  COVER_KINDS, FAX_CHECKS, CoverData, CoverItem, CoverKind, CoverLog, CoverPartner,
+  COVER_KINDS, FAX_CHECKS, NOTE_LABELS, noteLabelOf, CoverData, CoverItem, CoverKind, CoverLog, CoverPartner,
   buildCoverDocx, downloadBlob, recipientWithHonorific, safeFileName,
 } from '@/lib/coverLetter'
 import { coverHtml, openCoverPrint, windowLines } from '@/lib/coverPrint'
@@ -486,7 +486,13 @@ export default function CoverLetterMaker({ fixedClient, onLogged, fromLog }: { f
       </div>
 
       <div>
-        <label className={lc}>{isFax ? '連絡事項（書類の下に入ります）' : '備考（書類の下に入ります）'}</label>
+        <div className="flex items-center gap-2 mb-1">
+          <select className="border border-gray-300 rounded px-1.5 py-0.5 text-xs text-gray-700" value={noteLabelOf(d)} onChange={e => set('noteLabel', e.target.value)}
+            title="「以上」の下に、この見出しを付けて文章を入れます">
+            {NOTE_LABELS.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <span className="text-xs text-gray-500">（「{isFax ? '以上よろしくお願い致します。' : '以上'}」の下に、この見出しを付けて入ります。空なら何も入りません）</span>
+        </div>
         <textarea className={ic + ' h-20 resize-y'} value={d.note} onChange={e => set('note', e.target.value)} />
       </div>
 
