@@ -5,10 +5,10 @@ import { Download, Eye, FileText, Plus, Trash2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import {
-  COVER_KINDS, FAX_CHECKS, CoverData, CoverItem, CoverKind, CoverPartner,
+  COVER_KINDS, FAX_CHECKS, CoverData, CoverItem, CoverKind, CoverLog, CoverPartner,
   buildCoverDocx, downloadBlob, recipientWithHonorific, safeFileName,
 } from '@/lib/coverLetter'
-import { openCoverPrint, windowLines } from '@/lib/coverPrint'
+import { coverHtml, openCoverPrint, windowLines } from '@/lib/coverPrint'
 import { charLen, clientAddress, clientRecipient } from '@/lib/sendLines'
 import EnvelopeView from '@/components/EnvelopeView'
 
@@ -49,13 +49,20 @@ function fromPartner(p: CoverPartner): Partial<CoverData> {
   }
 }
 
+// 送付ログの宛先（敬称込みの1行）を宛先と敬称に分ける
+function splitRecipient(s: string): { recipient: string; honorific: string } {
+  const m = s.match(/^([\s\S]*?)[\s　]+(御中|様)$/)
+  return m ? { recipient: m[1], honorific: m[2] } : { recipient: s, honorific: '' }
+}
+
 type Dest = 'client' | 'partner' | 'manual'
 
 // 複数社作成の1社分（宛先・住所・FAX番号などは会社ごと。ほかは共通）
 type Target = { client: CoverClient; data: Partial<CoverData> }
 
 // 送付状の作成（顧客カルテのタブでは fixedClient を渡す）
-export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClient?: CoverClient; onLogged?: () => void }) {
+// fromLog：送付ログの「編集して送付」で、そのときの内容を入れて始める
+export default function CoverLetterMaker({ fixedClient, onLogged, fromLog }: { fixedClient?: CoverClient; onLogged?: () => void; fromLog?: CoverLog | null }) {
   const [userName, setUserName] = useState('')
   const [clients, setClients] = useState<CoverClient[]>([])
   const [partners, setPartners] = useState<CoverPartner[]>([])
@@ -68,6 +75,8 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
   const [multi, setMulti] = useState(false)
   const [targets, setTargets] = useState<Target[]>([])
   const [preview, setPreview] = useState<number | null>(null)   // プレビューで見ている会社（何番目か）
+  const [pvMode, setPvMode] = useState<'page' | 'window'>('page')  // プレビュー：全体／窓の位置
+  const [logClient, setLogClient] = useState<CoverClient | null>(null)  // 送付ログから入れた顧問先（契約終了などで一覧に無いとき用）
   const [d, setD] = useState<CoverData>({
     kind: 'normal', date: todayJst(), recipient: '', honorific: '御中', postalCode: '', address1: '', address2: '', address3: '',
     faxNo: '', telNo: '', sender: '', subject: '', pages: '', checks: ['ご確認ください'], items: [{ name: '', qty: '1' }],
@@ -97,6 +106,38 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
     }
     loadPartners()
   }, [fixedClient])
+
+  // 送付ログから「編集して送付」：そのときの内容を入れる（日付は今日・差出人は今の人・宛名の位置はこのパソコンの設定）
+  useEffect(() => {
+    if (!fromLog) return
+    const l = fromLog
+    const supabase = createClient()
+    ;(async () => {
+      let base: Partial<CoverData> = {}
+      if (l.client_id) {
+        const { data: c } = await supabase.from('clients').select(COVER_CLIENT_COLS).eq('id', l.client_id).maybeSingle()
+        if (c) { base = fromClient(c as CoverClient); setLogClient(c as CoverClient) }
+        if (!fixedClient) { setDest('client'); setMulti(false); setClientId(l.client_id) }
+      } else if (l.partner_id && !fixedClient) {
+        const { data: p } = await supabase.from('cover_letter_partners').select('*').eq('id', l.partner_id).maybeSingle()
+        if (p) base = fromPartner(p as CoverPartner)
+        setDest('partner'); setPartnerId(l.partner_id)
+      } else if (!fixedClient) setDest('manual')
+      const saved: Partial<CoverData> = { ...(l.data || {}) }
+      delete saved.windowTop; delete saved.windowLeft; delete saved.date; delete saved.sender
+      // 宛先：作ったときの内容があればそれ。無ければ（古いログ）カルテ等と同じならその行分け、違えばログの宛先
+      const rec = saved.recipient !== undefined ? { recipient: saved.recipient, honorific: saved.honorific ?? '' }
+        : base.recipient !== undefined && recipientWithHonorific({ recipient: base.recipient, honorific: base.honorific ?? '' }) === l.recipient
+          ? { recipient: base.recipient, honorific: base.honorific ?? '' }
+          : splitRecipient(l.recipient)
+      setD(x => ({
+        ...x, ...base, ...saved, ...rec,
+        kind: l.kind, date: todayJst(), sender: x.sender,
+        items: l.items?.length ? l.items.map(i => ({ name: i.name, qty: i.qty })) : [{ name: '', qty: '1' }],
+        subject: saved.subject ?? l.subject ?? '', note: saved.note ?? l.note ?? '',
+      }))
+    })()
+  }, [fromLog, fixedClient])
 
   async function loadPartners() {
     const supabase = createClient()
@@ -129,7 +170,7 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
   }
 
   const multiOn = multi && !fixedClient && dest === 'client'
-  const selectedClient = fixedClient || clients.find(c => c.id === clientId) || null
+  const selectedClient = fixedClient || clients.find(c => c.id === clientId) || (logClient && logClient.id === clientId ? logClient : null)
   const selectedPartner = partners.find(p => p.id === partnerId) || null
   const norm = (s: string) => s.normalize('NFKC').toLowerCase()
   const clientMatches = clientQuery.trim()
@@ -173,9 +214,14 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
     const base = { kind: d.kind, sent_date: d.date || todayJst(), items, subject: d.subject.trim() || null, note: d.note.trim() || null, sender: d.sender.trim() || null, updated_by: userName || null }
     const client = dest === 'client' || fixedClient ? selectedClient : null
     const rows = multiOn
-      ? targets.map(t => ({ ...base, client_id: t.client.id, client_code: t.client.code, partner_id: null, recipient: recipientWithHonorific({ recipient: t.data.recipient || '', honorific: t.data.honorific ?? '' }) }))
-      : [{ ...base, client_id: client?.id ?? null, client_code: client?.code ?? null, partner_id: !fixedClient && dest === 'partner' ? partnerId : null, recipient: recipientWithHonorific(d) }]
-    const { error } = await supabase.from('cover_letter_logs').insert(rows)
+      ? targets.map(t => ({ ...base, client_id: t.client.id, client_code: t.client.code, partner_id: null, recipient: recipientWithHonorific({ recipient: t.data.recipient || '', honorific: t.data.honorific ?? '' }), data: { ...d, ...t.data } }))
+      : [{ ...base, client_id: client?.id ?? null, client_code: client?.code ?? null, partner_id: !fixedClient && dest === 'partner' ? partnerId : null, recipient: recipientWithHonorific(d), data: d }]
+    let { error } = await supabase.from('cover_letter_logs').insert(rows)
+    // data の列がまだ無い（SQL未実行）ときは、作ったときの内容を残さずに保存する
+    if (error && /data/.test(error.message)) {
+      const plain = rows.map(({ data: _d, ...x }) => { void _d; return x })
+      error = (await supabase.from('cover_letter_logs').insert(plain)).error
+    }
     if (error) alert(`${what}は作りましたが、ログの保存に失敗しました: ` + error.message)
     else onLogged?.()
   }
@@ -203,6 +249,12 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
 
   return (
     <div className="bg-white rounded-xl shadow p-5 space-y-4 text-sm">
+      {fromLog && (
+        <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+          送付ログ（{fromLog.sent_date}「{fromLog.recipient}」）の内容を入れました。日付は今日・差出人はあなたになっています。直してから出力すると、送付ログに新しく1件残ります（元のログはそのまま）。
+          {!fromLog.data && <div className="mt-0.5 text-amber-700">※ 以前の送付状のため、住所・郵便番号・FAX番号は今のカルテ（取引先台帳）から入れています。</div>}
+        </div>
+      )}
       {/* 種類 */}
       <div>
         <label className={lc}>種類</label>
@@ -284,9 +336,7 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
                         {d.kind === 'normal' && <span className="text-[11px] text-gray-400">（通常の送付状は宛先だけ使います）</span>}
                       </div>
                       <div className="col-span-1 flex justify-end gap-1 pt-1">
-                        {d.kind === 'window' && (
-                          <button type="button" title="プレビュー" onClick={() => setPreview(i)} className="text-gray-400 hover:text-blue-600"><Eye size={16} /></button>
-                        )}
+                        <button type="button" title="プレビュー" onClick={() => { setPvMode('page'); setPreview(i) }} className="text-gray-400 hover:text-blue-600"><Eye size={16} /></button>
                         <button type="button" title="外す" onClick={() => setTargets(x => x.filter((_, j) => j !== i))} className="text-gray-300 hover:text-red-500"><X size={16} /></button>
                       </div>
                     </div>
@@ -458,12 +508,10 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
 
       <div className="flex flex-wrap justify-end items-center gap-2 pt-2 border-t">
         {multiOn && targets.length > 0 && <span className="text-xs text-gray-500 mr-auto">{targets.length}社分を1つのファイルに1社1ページで作ります</span>}
-        {d.kind === 'window' && (
-          <button type="button" onClick={() => setPreview(0)} disabled={multiOn && !targets.length}
-            className="flex items-center gap-2 px-4 py-2.5 border border-blue-300 text-blue-700 hover:bg-blue-50 rounded-lg font-medium disabled:opacity-50">
-            <Eye size={16} /> プレビュー
-          </button>
-        )}
+        <button type="button" onClick={() => { setPvMode('page'); setPreview(0) }} disabled={multiOn && !targets.length}
+          className="flex items-center gap-2 px-4 py-2.5 border border-blue-300 text-blue-700 hover:bg-blue-50 rounded-lg font-medium disabled:opacity-50">
+          <Eye size={16} /> プレビュー
+        </button>
         <button type="button" onClick={printPdf} disabled={busy}
           className="flex items-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-medium disabled:opacity-50">
           <FileText size={16} /> PDFで出力（印刷画面）
@@ -474,17 +522,26 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
         </button>
       </div>
 
-      {/* 窓付き封筒のプレビュー（複数社は前・次で切り替え） */}
+      {/* プレビュー：出力する1枚の全体（PDFと同じ配置）。窓付き封筒は窓の位置も。複数社は前・次で切り替え */}
       {preview !== null && docs[preview] && (() => {
         const pd = docs[preview], w = windowLines(pd)
         const over = [...w.addr, ...w.rec].filter(l => charLen(l) > 19)
         const title = multiOn ? targets[preview]?.client.name : ''
+        const mode = pd.kind === 'window' ? pvMode : 'page'
         return (
           <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setPreview(null)}>
-            <div className="bg-white rounded-xl shadow-xl p-5 max-w-full overflow-auto" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between mb-3 gap-4">
-                <h3 className="font-bold text-gray-800">プレビュー（長3の窓付き封筒）{title && <span className="ml-2 text-sm font-normal text-gray-600">{title}</span>}</h3>
-                <div className="flex items-center gap-2">
+            <div className="bg-white rounded-xl shadow-xl p-4 max-w-full max-h-[94vh] flex flex-col" onClick={e => e.stopPropagation()}>
+              <div className="flex flex-wrap items-center justify-between mb-3 gap-3">
+                <h3 className="font-bold text-gray-800">プレビュー{title && <span className="ml-2 text-sm font-normal text-gray-600">{title}</span>}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  {pd.kind === 'window' && (
+                    <div className="flex rounded-lg border border-gray-300 overflow-hidden text-xs mr-2">
+                      {([['page', '全体'], ['window', '窓の位置（長3封筒）']] as const).map(([v, l]) => (
+                        <button key={v} type="button" onClick={() => setPvMode(v)}
+                          className={`px-3 py-1 ${mode === v ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>{l}</button>
+                      ))}
+                    </div>
+                  )}
                   {docs.length > 1 && (<>
                     <button type="button" disabled={preview === 0} onClick={() => setPreview(preview - 1)}
                       className="px-2 py-1 text-xs border rounded disabled:opacity-30">＜ 前の会社</button>
@@ -495,8 +552,29 @@ export default function CoverLetterMaker({ fixedClient, onLogged }: { fixedClien
                   <button type="button" onClick={() => setPreview(null)} className="text-gray-400 hover:text-gray-700 ml-2"><X size={18} /></button>
                 </div>
               </div>
-              <EnvelopeView zip={w.zip} addr={w.addr} rec={w.rec} aSize={w.aSize} rSize={w.rSize} top={pd.windowTop} left={pd.windowLeft}
-                warnings={over.length ? [`19文字を超えている行があります：${over.join('／')}`] : []} />
+              <div className="overflow-auto min-h-0 flex-1 bg-gray-200 rounded">
+                {mode === 'page' ? (
+                  <div style={{ zoom: 0.8 }}>
+                    <iframe title="送付状のプレビュー" srcDoc={coverHtml([pd], '送付状', true)} className="block border-0" style={{ width: '820px', height: '1150px' }} />
+                  </div>
+                ) : (
+                  <div className="bg-white p-3">
+                    <EnvelopeView zip={w.zip} addr={w.addr} rec={w.rec} aSize={w.aSize} rSize={w.rSize} top={pd.windowTop} left={pd.windowLeft}
+                      warnings={over.length ? [`19文字を超えている行があります：${over.join('／')}`] : []} />
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap justify-end items-center gap-2 pt-3">
+                <span className="text-[11px] text-gray-400 mr-auto">PDFと同じ配置です（Wordは行の位置が少しずれることがあります）{docs.length > 1 ? `。出力は${docs.length}社分まとめてです` : ''}</span>
+                <button type="button" onClick={printPdf} disabled={busy}
+                  className="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-medium disabled:opacity-50">
+                  <FileText size={15} /> PDFで出力（印刷画面）
+                </button>
+                <button type="button" onClick={download} disabled={busy}
+                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium disabled:opacity-50">
+                  <Download size={15} /> {busy ? '作成中...' : 'Wordでダウンロード'}
+                </button>
+              </div>
             </div>
           </div>
         )

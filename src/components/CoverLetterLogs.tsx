@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { COVER_KINDS, CoverLog, coverKindLabel } from '@/lib/coverLetter'
@@ -12,8 +12,8 @@ type SortKey = 'sent_date' | 'kind' | 'client_code' | 'recipient' | 'items' | 's
 
 const itemsText = (l: CoverLog) => (l.items || []).map(i => `${i.name}${i.qty ? ` ${/^\d+$/.test(i.qty) ? i.qty + '部' : i.qty}` : ''}`).join('、')
 
-// 送付ログ（clientId を渡すとその顧問先だけ）
-export default function CoverLetterLogs({ clientId, reloadKey = 0 }: { clientId?: string; reloadKey?: number }) {
+// 送付ログ（clientId を渡すとその顧問先だけ）。onEdit：「編集して送付」を押したとき
+export default function CoverLetterLogs({ clientId, reloadKey = 0, onEdit }: { clientId?: string; reloadKey?: number; onEdit?: (l: CoverLog) => void }) {
   const [logs, setLogs] = useState<CoverLog[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
@@ -125,7 +125,7 @@ export default function CoverLetterLogs({ clientId, reloadKey = 0 }: { clientId?
                 {th('recipient', '宛先')}
                 {th('items', '送った書類')}
                 {th('sender', '差出人', 'w-28')}
-                <th className="w-10"></th>
+                <th className={onEdit ? 'w-36' : 'w-10'}></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -144,7 +144,11 @@ export default function CoverLetterLogs({ clientId, reloadKey = 0 }: { clientId?
                   <td className="px-3 py-2 text-gray-800">{l.recipient}{l.subject ? <div className="text-xs text-gray-400">件名：{l.subject}</div> : null}</td>
                   <td className="px-3 py-2 text-gray-600">{itemsText(l)}{l.note ? <div className="text-xs text-gray-400 whitespace-pre-wrap line-clamp-2">{l.note}</div> : null}</td>
                   <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{l.sender}</td>
-                  <td className="px-3 py-2 text-center">
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    {onEdit && (
+                      <button onClick={() => onEdit(l)} title="この内容を入れて送付状を作り直します（元のログは残ります）"
+                        className="inline-flex items-center gap-1 text-xs px-2 py-1 mr-2 border border-blue-200 text-blue-700 rounded hover:bg-blue-50"><Pencil size={12} /> 編集して送付</button>
+                    )}
                     <button onClick={() => remove(l)} className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-500"><Trash2 size={15} /></button>
                   </td>
                 </tr>

@@ -94,12 +94,11 @@ function para(text: string | TextRun[], o: ParaOpt = {}) {
 }
 const blank = (n = 1) => Array.from({ length: n }, () => para(''))
 
-// 「・書類名　　　　1部」（部数は右寄せ）
+// 「書類名　　　　1部」（部数は右寄せ）。書類名は入力したまま（「・」は付けない）。書類が空なら何も出さない
 function itemParas(items: CoverItem[], indentMm = 10): Paragraph[] {
   const list = items.filter(i => i.name.trim())
-  if (list.length === 0) return [para('・', { indentMm })]
   return list.map(i => new Paragraph({
-    children: [run(`・${i.name.trim()}`), ...(i.qty.trim() ? [new TextRun({ text: '\t', font: FONT }), run(/^\d+$/.test(i.qty.trim()) ? `${i.qty.trim()}部` : i.qty.trim())] : [])],
+    children: [run(i.name.trim()), ...(i.qty.trim() ? [new TextRun({ text: '\t', font: FONT }), run(/^\d+$/.test(i.qty.trim()) ? `${i.qty.trim()}部` : i.qty.trim())] : [])],
     indent: { left: mm(indentMm) },
     tabStops: [{ type: TabStopType.RIGHT, position: mm(CONTENT_W - 15) }],
     spacing: { after: 60 },
@@ -134,7 +133,7 @@ function letterBody(d: CoverData): Paragraph[] {
     para('敬具', { align: 'right' }),
     para('記', { align: 'center', before: 6, after: 6 }),
     ...itemParas(d.items),
-    ...(d.note.trim() ? [...blank(1), ...noteParas(d.note, 10)] : []),
+    ...(d.note.trim() ? [...(d.items.some(i => i.name.trim()) ? blank(1) : []), ...noteParas(d.note, 10)] : []),
     ...blank(1),
     para('以上', { align: 'right' }),
   ]
@@ -253,7 +252,7 @@ function faxDoc(d: CoverData): (Paragraph | Table)[] {
     para('　下記の書類をＦＡＸしますので、ご査収お願い致します。'),
     ...blank(1),
     ...itemParas(d.items),
-    ...(d.note.trim() ? [...blank(1), ...noteParas(d.note, 5)] : []),
+    ...(d.note.trim() ? [...(d.items.some(i => i.name.trim()) ? blank(1) : []), ...noteParas(d.note, 5)] : []),
     ...blank(1),
     para('　以上よろしくお願い致します。'),
   ]
@@ -304,6 +303,7 @@ export interface CoverLog {
   note: string | null
   sender: string | null
   updated_by: string | null
+  data?: Partial<CoverData> | null   // 作ったときの内容（編集して送付する用。古いログには無い）
   created_at: string
   updated_at: string
 }

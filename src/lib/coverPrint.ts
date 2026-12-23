@@ -17,14 +17,15 @@ function p(text: string, o: PO = {}) {
 }
 const blank = (n = 1) => Array.from({ length: n }, () => p('')).join('')
 
+// 書類名は入力したまま（「・」は付けない）。書類が空なら何も出さない
 function items(list: CoverItem[], indent = 10) {
   const rows = list.filter(i => i.name.trim())
-  if (!rows.length) return p('・', { indent })
   return rows.map(i => {
     const q = i.qty.trim(), qty = q ? (/^\d+$/.test(q) ? `${q}部` : q) : ''
-    return `<div class="item" style="margin-left:${indent}mm;width:${CONTENT_W - 15 - indent}mm"><span>・${esc(i.name.trim())}</span><span>${esc(qty)}</span></div>`
+    return `<div class="item" style="margin-left:${indent}mm;width:${CONTENT_W - 15 - indent}mm"><span>${esc(i.name.trim())}</span><span>${esc(qty)}</span></div>`
   }).join('')
 }
+const hasItems = (d: CoverData) => d.items.some(i => i.name.trim())
 const note = (s: string, indent = 0) => s.trim() ? s.split(/\r?\n/).map(l => p(l, { indent })).join('') : ''
 
 function sender(d: CoverData) {
@@ -49,7 +50,7 @@ function body(d: CoverData) {
     p('敬具', { align: 'right' }),
     p('記', { align: 'center', before: 6, after: 6 }),
     items(d.items),
-    d.note.trim() ? blank(1) + note(d.note, 10) : '',
+    d.note.trim() ? (hasItems(d) ? blank(1) : '') + note(d.note, 10) : '',
     blank(1),
     p('以上', { align: 'right' }),
   ].join('')
@@ -97,23 +98,22 @@ function faxPage(d: CoverData) {
   return `<div class="page" style="padding-top:20mm">${header}<div style="height:4pt"></div><div class="dbl"></div><div style="height:6pt"></div>${info}${checks}`
     + p('■ 連絡事項', { gothic: true, bold: true, before: 10, after: 6 })
     + p('　お世話になっております。') + p('　下記の書類をＦＡＸしますので、ご査収お願い致します。') + blank(1)
-    + items(d.items) + (d.note.trim() ? blank(1) + note(d.note, 5) : '') + blank(1) + p('　以上よろしくお願い致します。') + '</div>'
+    + items(d.items) + (d.note.trim() ? (hasItems(d) ? blank(1) : '') + note(d.note, 5) : '') + blank(1) + p('　以上よろしくお願い致します。') + '</div>'
 }
 
 const pageHtml = (d: CoverData) => d.kind === 'fax' ? faxPage(d) : d.kind === 'window' ? windowPage(d) : normalPage(d)
 
-// 新しい画面で開いて印刷の画面を出す（クリックの処理の中ですぐ呼ぶこと。後からだとポップアップが止められる）
-export function openCoverPrint(docs: CoverData[], title: string) {
-  const w = window.open('', '_blank')
-  if (!w) { alert('印刷用の画面を開けませんでした。ブラウザのポップアップを許可してください'); return false }
-  w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title>
+// 送付状のHTML（印刷用の画面と、作成画面のプレビューで同じものを使う）
+// preview：上の帯・自動の印刷を出さず、画面の幅に合わせて縮める
+export function coverHtml(docs: CoverData[], title: string, preview = false) {
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
   :root { --mincho: "ＭＳ 明朝","MS Mincho","Yu Mincho","Hiragino Mincho ProN",serif; --gothic: "ＭＳ ゴシック","MS Gothic","Yu Gothic",sans-serif; }
   @page { size: A4; margin: 0 }
   * { box-sizing: border-box }
-  body { margin: 0; background: #e5e7eb; font-family: var(--mincho); color: #000 }
+  body { margin: 0; background: #e5e7eb; font-family: var(--mincho); color: #000${preview ? "; padding: 1px 0" : ""} }
   p { margin: 0; line-height: 1.3; white-space: pre-wrap }
-  .page { width: 210mm; height: 297mm; padding: 20mm ${MARGIN_LR}mm 15mm; margin: 10mm auto; background: #fff; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.2) }
+  .page { width: 210mm; height: 297mm; padding: 20mm ${MARGIN_LR}mm 15mm; margin: ${preview ? "6mm" : "10mm"} auto; background: #fff; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.2) }
   .item { display: flex; justify-content: space-between; font-size: 10.5pt; line-height: 1.3; margin-bottom: 3pt }
   table { border-collapse: collapse; width: ${CONTENT_W}mm }
   table.info td { border: 1px solid #000; padding: 4pt 5pt; font-family: var(--gothic); font-size: 10.5pt; vertical-align: middle }
@@ -122,10 +122,17 @@ export function openCoverPrint(docs: CoverData[], title: string) {
   .bar button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 6px 14px; font-size: 14px; cursor: pointer }
   @media print { body { background: #fff } .bar { display: none } .page { margin: 0; box-shadow: none; page-break-after: always } .page:last-child { page-break-after: auto } }
 </style></head><body>
-<div class="bar"><button onclick="print()">印刷・PDFに保存</button><span>印刷の画面で「送信先」を「PDFに保存」にするとPDFになります（${docs.length}ページ）。「余白」は「なし」、「ヘッダーとフッター」はオフにしてください。</span></div>
-${docs.map(pageHtml).join('')}
-<script>window.onload = function () { setTimeout(function () { print() }, 300) }</script>
-</body></html>`)
+${preview ? "" : `<div class="bar"><button onclick="print()">印刷・PDFに保存</button><span>印刷の画面で「送信先」を「PDFに保存」にするとPDFになります（${docs.length}ページ）。「余白」は「なし」、「ヘッダーとフッター」はオフにしてください。</span></div>`}
+${docs.map(pageHtml).join("")}
+${preview ? "" : "<script>window.onload = function () { setTimeout(function () { print() }, 300) }<\/script>"}
+</body></html>`
+}
+
+// 新しい画面で開いて印刷の画面を出す（クリックの処理の中ですぐ呼ぶこと。後からだとポップアップが止められる）
+export function openCoverPrint(docs: CoverData[], title: string) {
+  const w = window.open("", "_blank")
+  if (!w) { alert("印刷用の画面を開けませんでした。ブラウザのポップアップを許可してください"); return false }
+  w.document.write(coverHtml(docs, title))
   w.document.close()
   return true
 }

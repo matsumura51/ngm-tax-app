@@ -14,6 +14,7 @@ import SendLineGroup from '@/components/SendLineGroup'
 import SendPreview from '@/components/SendPreview'
 import { SEND_HONORIFICS, lineMaxes, sendHonorific, clientRecipient } from '@/lib/sendLines'
 import CoverLetterLogs from '@/components/CoverLetterLogs'
+import type { CoverLog } from '@/lib/coverLetter'
 import StaffSelect from '@/components/StaffSelect'
 import { ClientChangeLog, diffClient, writeClientChangeLogs } from '@/lib/clientChangeLog'
 
@@ -87,6 +88,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const [errorFields, setErrorFields] = useState<Set<string>>(new Set())
   const [tab, setTab] = useState<Tab>('基本情報')
   const [coverReload, setCoverReload] = useState(0)
+  const [coverEdit, setCoverEdit] = useState<{ log: CoverLog; seq: number } | null>(null)   // 送付ログの「編集して送付」
   const [progressYear, setProgressYear] = useState(new Date().getFullYear())
   const [progress, setProgress] = useState<MonthlyProgress | null>(null)
   const [schedules, setSchedules] = useState<Schedule[]>([])
@@ -1360,10 +1362,13 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
       {tab === '送付状' && client && (
         <div className="space-y-6 max-w-5xl">
           <div className="text-xs text-gray-500">宛先・住所・FAX番号は「基本情報」の送付先（空なら連絡先）から入ります。保存前の変更は反映されません。</div>
-          <CoverLetterMaker fixedClient={client} onLogged={() => setCoverReload(k => k + 1)} />
+          <div id="cover-maker">
+            <CoverLetterMaker key={coverEdit?.seq ?? 0} fromLog={coverEdit?.log ?? null} fixedClient={client} onLogged={() => setCoverReload(k => k + 1)} />
+          </div>
           <div>
             <div className="text-sm font-medium text-gray-700 mb-2">送付ログ</div>
-            <CoverLetterLogs clientId={client.id} reloadKey={coverReload} />
+            <CoverLetterLogs clientId={client.id} reloadKey={coverReload}
+              onEdit={l => { setCoverEdit(e => ({ log: l, seq: (e?.seq ?? 0) + 1 })); document.getElementById('cover-maker')?.scrollIntoView({ behavior: 'smooth' }) }} />
           </div>
         </div>
       )}
