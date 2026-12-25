@@ -228,9 +228,9 @@ export default function DashboardPage() {
     const supabase = createClient()
     const today = new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().split('T')[0]
 
-    // ログインユーザーID取得（今日の予定カウントに使用）
-    const { data: { user: authUser } } = await supabase.auth.getUser()
-    const myUserId = authUser?.id ?? ''
+    // ログインユーザーID取得（今日の予定カウントに使用）。getSession() は手元のログイン情報を読むだけで通信しない
+    const { data: { session } } = await supabase.auth.getSession()
+    const myUserId = session?.user?.id ?? ''
 
     const [
       { data: activeClients },
@@ -269,19 +269,17 @@ export default function DashboardPage() {
 
   async function loadBulletins() {
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    const myId = user?.id || ''
+    const { data: { session } } = await supabase.auth.getSession()
+    const myId = session?.user?.id || ''
     setCurrentUserId(myId)
-    if (myId) {
-      const { data: u } = await supabase.from('users').select('name').eq('id', myId).maybeSingle()
-      setCurrentUserName(u?.name || '')
-    }
-    const [{ data: bData }, { data: rData }, { data: uData }, { data: aData }] = await Promise.all([
+    const [{ data: bData }, { data: rData }, { data: uData }, { data: aData }, { data: me }] = await Promise.all([
       supabase.from('bulletins').select('*').order('created_at', { ascending: false }),
       supabase.from('bulletin_reads').select('bulletin_id, user_id, user_name'),
       supabase.from('users').select('id, name, hire_date').is('leave_date', null),
       supabase.from('bulletin_attachments').select('id, bulletin_id, file_name, file_path, file_size').order('created_at'),
+      myId ? supabase.from('users').select('name').eq('id', myId).maybeSingle() : Promise.resolve({ data: null }),
     ])
+    setCurrentUserName(me?.name || '')
     // 坂倉を確認対象から除外
     const filteredUsers = (uData || []).filter((u: { id: string; name: string }) =>
       !BULLETIN_EXCLUDE.some(ex => (u.name || '').includes(ex))
@@ -325,16 +323,24 @@ export default function DashboardPage() {
     setProgressLoading(true)
     const supabase = createClient()
 
-    // 主担当・副担当は顧客カルテの値を正とする（月次進捗データ側の控えは顧客カルテで担当を変えても古いまま残ることがあるため）
-    const clientStaffRows = await fetchAllRows<{ id: string; code: string; primary_staff: string | null; sub_staff: string | null }>(
-      () => supabase.from('clients').select('id, code, primary_staff, sub_staff').order('id'))
-    const staffById: Record<string, { primary_staff: string | null; sub_staff: string | null }> = {}
-    const staffByCode: Record<string, { primary_staff: string | null; sub_staff: string | null }> = {}
-    for (const c of clientStaffRows) { staffById[c.id] = c; staffByCode[c.code] = c }
+    // 必要なデータは最初に全部同時に取り始める（以前は1つ終わるごとに次を取っていて遅かった）。
+    // 顧問先は1回だけ取り、担当者・決算未処理・月次未処理のすべてで使い回す
+    const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear
+    const progressYears = Array.from(new Set([settleYear, currentYear, prevYear]))
+    // 月次進捗（RLS 対策で API 経由）は年ごとに1回だけ取る
+    const progressByYear: Record<number, Promise<any[]>> = {}
+    for (const y of progressYears) {
+      progressByYear[y] = fetch(`/api/monthly-progress/list?year=${y}`)
+        .then(r => (r.ok ? r.json() : [])).catch(() => [])
+    }
+    const clientsP = fetchAllRows<{
+      id: string; code: string; name: string; primary_staff: string | null; sub_staff: string | null
+      fiscal_month: number | null; contract_end_date: string | null; show_in_monthly: boolean | null; report_interval: number | null
+    }>(() => supabase.from('clients')
+      .select('id, code, name, primary_staff, sub_staff, fiscal_month, contract_end_date, show_in_monthly, report_interval').order('id'))
 
     // ── 年調・源泉・確定申告（全レコード取得）+ 返却書類未返却 ──
-    const [{ data: yearEndRaw }, { data: withholdingRaw }, { data: taxReturnRaw },
-           { data: retMonthly }, { data: retYearEnd }, { data: retTaxReturn }] = await Promise.all([
+    const annualP = Promise.all([
       supabase.from('year_end_adj_records')
         .select('client_code, client_name, staff_name, status, material_received_at')
         .eq('year', currentYear),
@@ -362,6 +368,14 @@ export default function DashboardPage() {
         .or('doc_returned.is.null,doc_returned.eq.false')
         .neq('status', '未着手'),
     ])
+    const [clientRows, [{ data: yearEndRaw }, { data: withholdingRaw }, { data: taxReturnRaw },
+           { data: retMonthly }, { data: retYearEnd }, { data: retTaxReturn }]] = await Promise.all([clientsP, annualP])
+
+    // 主担当・副担当は顧客カルテの値を正とする（月次進捗データ側の控えは顧客カルテで担当を変えても古いまま残ることがあるため）
+    const staffById: Record<string, { primary_staff: string | null; sub_staff: string | null }> = {}
+    const staffByCode: Record<string, { primary_staff: string | null; sub_staff: string | null }> = {}
+    for (const c of clientRows) { staffById[c.id] = c; staffByCode[c.code] = c }
+
     setAnnualItems({
       yearEnd: (yearEndRaw || []).map(r => ({
         client_code: r.client_code, client_name: r.client_name, staff_name: r.staff_name,
@@ -390,19 +404,14 @@ export default function DashboardPage() {
     setReturnItems(allReturnItems)
 
     // ── 決算未処理 ──
-    // clients テーブルを起点に fiscal_month = settleMonth の顧客を取得
-    const { data: settleClients } = await supabase
-      .from('clients')
-      .select('id, code, name, primary_staff, sub_staff, fiscal_month')
-      .eq('fiscal_month', settleMonth)
-      .is('contract_end_date', null)
+    // 顧問先のうち fiscal_month = settleMonth・契約中の顧客
+    const settleClients = clientRows.filter(c => c.fiscal_month === settleMonth && c.contract_end_date == null)
 
-    const settleClientCodes = (settleClients || []).map(c => c.code)
+    const settleClientCodes = settleClients.map(c => c.code)
 
-    // 対象顧客の monthly_progress（settleYear）を API 経由で取得（RLS 対策）
-    const settleProgressRes = await fetch(`/api/monthly-progress/list?year=${settleYear}`)
+    // 対象顧客の monthly_progress（settleYear）。最初に取り始めたものを待つ
     const settleProgressAll: { client_code: string; settle_return_prepared: string | null; settle_return_prepared_staff?: string | null }[] =
-      settleProgressRes.ok ? await settleProgressRes.json() : []
+      await progressByYear[settleYear]
 
     const progressByCode: Record<string, string | null> = {}
     const preparedStaffByCode: Record<string, string | null> = {}
@@ -423,7 +432,7 @@ export default function DashboardPage() {
         client_id: c.id,
         client_code: c.code,
         client_name: c.name,
-        fiscal_month: c.fiscal_month,
+        fiscal_month: settleMonth,  // 上で決算月が settleMonth の顧客だけに絞っている
         primary_staff: c.primary_staff,
         sub_staff: c.sub_staff,
         settle_return_prepared: progressByCode[c.code] ?? null,
@@ -433,19 +442,14 @@ export default function DashboardPage() {
 
     // ── 月次未処理 ──
     // 全年・全月をチェックし「資料収集あり・月次未完成・14日以上経過」を列挙
-    const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear
-
     const years = Array.from(new Set([currentYear, prevYear]))
-    const [progressAllRes, { data: clientIntervalData }] = await Promise.all([
-      Promise.all(years.map(y => fetch(`/api/monthly-progress/list?year=${y}`))),
-      supabase.from('clients').select('id, code, report_interval').is('contract_end_date', null).eq('show_in_monthly', true),
-    ])
+    const clientIntervalData = clientRows.filter(c => c.contract_end_date == null && c.show_in_monthly === true)
     const reportIntervalMap: Record<string, number> = {}
     const activeIdByCode: Record<string, string> = {}
-    for (const c of (clientIntervalData || [])) { reportIntervalMap[c.id] = c.report_interval ?? 1; if (c.code) activeIdByCode[c.code] = c.id }
+    for (const c of clientIntervalData) { reportIntervalMap[c.id] = c.report_interval ?? 1; if (c.code) activeIdByCode[c.code] = c.id }
     // 月次進捗表に出ない顧問先（契約終了日あり・進捗表に表示オフ）は月次未処理・未回収から外す。
     // 顧客IDが空の進捗データは顧客コードで顧問先を探して補う
-    const progressRaw = (await Promise.all(progressAllRes.map(r => r.ok ? r.json() : []))).flat()
+    const progressRaw = (await Promise.all(years.map(y => progressByYear[y]))).flat()
       .map((p: any) => (p.client_id ? p : { ...p, client_id: (p.client_code && activeIdByCode[p.client_code]) || null }))
       .filter((p: any) => !!p.client_id && p.client_id in reportIntervalMap)
 

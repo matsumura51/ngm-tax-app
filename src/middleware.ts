@@ -26,9 +26,11 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  // getClaims() はログインの証明（JWT）の署名をこのサーバー内で確かめる（署名鍵が ES256 のため認証サーバーへの問い合わせ不要）。
+  // 期限切れのときは自動で更新してクッキーを書き直す。以前の getUser() はページ移動のたびに認証サーバーへ問い合わせていて遅かった
+  const { data } = await supabase.auth.getClaims()
 
-  if (!user) {
+  if (!data?.claims?.sub) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 

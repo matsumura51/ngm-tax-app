@@ -14,11 +14,46 @@ function fmtUpdated(iso: string): string {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
 }
 
+const PAGE = 50
+// 一覧の1行目に使う列だけを取る（本文は明細を開いたときに取る）。
+// 日報と明細は別々に取る：1回の問い合わせでまとめて取ると、DBが全日報分の明細を突き合わせてから並べ替えるため遅かった（50件でも約2秒）
+const LIST_SELECT = 'id, user_id, user_name, date, important_report, performance_activity, total_hours, unread_check, created_at, updated_at'
+type BodyRow = Pick<DailyReportDetail, 'sort_order' | 'work_time' | 'task_type' | 'subject' | 'details' | 'client_name' | 'report_content'>
+type SumRow = Pick<DailyReportDetail, 'report_id' | 'sort_order' | 'work_time' | 'task_type'>
+
+// 日報IDごとの明細（業務区分・時間だけ）。IDを100件ずつに分けて同時に取る（URLが長くなりすぎないように）
+async function fetchSummaries(ids: string[]): Promise<Record<string, DailyReportDetail[]>> {
+  const supabase = createClient()
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100))
+  const parts = await Promise.all(chunks.map(c => fetchAllRows<SumRow>(() =>
+    supabase.from('daily_report_details').select('report_id, sort_order, work_time, task_type')
+      .in('report_id', c).order('report_id').order('sort_order').order('id'))))
+  const map: Record<string, DailyReportDetail[]> = {}
+  for (const id of ids) map[id] = []
+  for (const d of parts.flat()) map[d.report_id]?.push(d as DailyReportDetail)
+  return map
+}
+
+function listQuery() {
+  return createClient().from('daily_reports')
+    .select(LIST_SELECT)
+    // 日付の新しい順。同じ日付の中は更新順（最後に作成・編集した日報が上）
+    .order('date', { ascending: false })
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .order('id')
+}
+
 export default function DailyReportsPage() {
   const [reports, setReports] = useState<DailyReport[]>([])
   const [loading, setLoading] = useState(true)
   const [detailsMap, setDetailsMap] = useState<Record<string, DailyReportDetail[]>>({})
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
+  // 条件なしで開いたときは新しい順に PAGE 件ずつ表示する（「さらに表示」で追加）。検索したときは全件
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  // 明細を開いたときに取る本文（処理期間・顧客名・作業内容）。日報IDごと
+  const [bodyMap, setBodyMap] = useState<Record<string, BodyRow[] | 'loading'>>({})
 
   // 検索条件
   const [dateFrom, setDateFrom] = useSessionState('dailyReports_dateFrom', '')
@@ -54,16 +89,9 @@ export default function DailyReportsPage() {
       }
     }
 
-    // 日報と業務明細（一覧に表示する列のみ）を1回の問い合わせでまとめて取得し、ページ分割分は同時に取得する。
-    // （以前は日報取得後に、全日報IDを並べたin()で明細を別途取得していたため遅く、件数増加でURLが長くなりすぎるおそれもあった）
+    const filtered = !!(df || dt || sn || cn)
     function buildQuery() {
-      let q = supabase.from('daily_reports')
-        .select('*, daily_report_details(report_id, sort_order, work_time, task_type, subject, details, client_name, report_content)')
-        // 日付の新しい順。同じ日付の中は更新順（最後に作成・編集した日報が上）
-        .order('date', { ascending: false })
-        .order('updated_at', { ascending: false, nullsFirst: false })
-        .order('id')
-        .order('sort_order', { referencedTable: 'daily_report_details' })
+      let q = listQuery()
       if (df) q = q.gte('date', df)
       if (dt) q = q.lte('date', dt)
       if (sn) q = q.eq('user_name', sn)
@@ -71,15 +99,47 @@ export default function DailyReportsPage() {
       return q
     }
 
-    const rows = await fetchAllRowsParallel<DailyReport & { daily_report_details: DailyReportDetail[] | null }>(buildQuery)
-    const map: Record<string, DailyReportDetail[]> = {}
-    const reps: DailyReport[] = rows.map(({ daily_report_details, ...r }) => {
-      map[r.id] = daily_report_details || []
-      return r as DailyReport
-    })
+    // 検索条件があるときはすべての日報から全件、条件なしのときは新しい順に PAGE 件だけ
+    let reps: DailyReport[]
+    if (filtered) {
+      reps = await fetchAllRowsParallel<DailyReport>(buildQuery as never)
+      setHasMore(false)
+    } else {
+      const { data } = await buildQuery().range(0, PAGE - 1)
+      reps = (data || []) as DailyReport[]
+      setHasMore(reps.length === PAGE)
+    }
+    const map = await fetchSummaries(reps.map(r => r.id))
     setReports(reps)
     setDetailsMap(map)
+    setExpandedIds(new Set())
+    setBodyMap({})
     setLoading(false)
+  }
+
+  // 「さらに表示」：条件なしの一覧の続きを PAGE 件取る
+  async function loadMore() {
+    setLoadingMore(true)
+    const { data } = await listQuery().range(reports.length, reports.length + PAGE - 1)
+    const rows = (data || []) as DailyReport[]
+    // 取得の合間に新しい日報が増えて同じ日報が重なることがあるため、表示済みのものは除く
+    const shown = new Set(reports.map(r => r.id))
+    const reps = rows.filter(r => !shown.has(r.id))
+    const map = await fetchSummaries(reps.map(r => r.id))
+    setReports(prev => [...prev, ...reps])
+    setDetailsMap(prev => ({ ...prev, ...map }))
+    setHasMore(rows.length === PAGE)
+    setLoadingMore(false)
+  }
+
+  // 明細を開いたときに、その日報の本文を取る（一度取ったものは使い回す）
+  async function loadBody(id: string) {
+    if (bodyMap[id]) return
+    setBodyMap(prev => ({ ...prev, [id]: 'loading' }))
+    const { data } = await createClient().from('daily_report_details')
+      .select('sort_order, work_time, task_type, subject, details, client_name, report_content')
+      .eq('report_id', id).order('sort_order')
+    setBodyMap(prev => ({ ...prev, [id]: (data || []) as BodyRow[] }))
   }
 
   function search() { load() }
@@ -114,6 +174,7 @@ export default function DailyReportsPage() {
       next.has(id) ? next.delete(id) : next.add(id)
       return next
     })
+    if (!expandedIds.has(id)) loadBody(id)
   }
 
   return (
@@ -175,11 +236,14 @@ export default function DailyReportsPage() {
           <div className="text-center py-12 text-gray-400">日報がありません</div>
         ) : (
           <>
-            <div className="px-6 py-2 text-xs text-gray-400 border-b border-gray-100">{reports.length}件</div>
+            <div className="px-6 py-2 text-xs text-gray-400 border-b border-gray-100">
+              {hasMore ? `新しい順に${reports.length}件を表示中（検索するとすべての日報から探します）` : `${reports.length}件`}
+            </div>
             <ul className="divide-y divide-gray-100">
               {reports.map(r => {
                 const expanded = expandedIds.has(r.id)
                 const details = detailsMap[r.id] || []
+                const body = bodyMap[r.id]
                 const summary = buildTaskSummary(details) || r.important_report || r.performance_activity || ''
                 return (
                   <li key={r.id}>
@@ -211,6 +275,8 @@ export default function DailyReportsPage() {
                       <div className="px-6 pb-3 bg-gray-50 border-t border-gray-100">
                         {details.length === 0 ? (
                           <p className="text-xs text-gray-400 py-2">業務明細なし</p>
+                        ) : !body || body === 'loading' ? (
+                          <p className="text-xs text-gray-400 py-2">読み込み中...</p>
                         ) : (
                           <table className="w-full text-xs mt-2">
                             <thead>
@@ -223,7 +289,7 @@ export default function DailyReportsPage() {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
-                              {details.map((d, i) => (
+                              {body.map((d, i) => (
                                 <tr key={i} className="text-gray-600">
                                   <td className="py-1">{d.work_time || ''}</td>
                                   <td className="py-1">{d.task_type || ''}</td>
@@ -243,6 +309,14 @@ export default function DailyReportsPage() {
                 )
               })}
             </ul>
+            {hasMore && (
+              <div className="border-t border-gray-100 py-3 text-center">
+                <button onClick={loadMore} disabled={loadingMore}
+                  className="px-6 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                  {loadingMore ? '読み込み中...' : `さらに表示（${PAGE}件）`}
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
