@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase'
-import { Search, Printer, CheckCircle, Circle, X, AlertTriangle } from 'lucide-react'
+import { Search, Printer, X, AlertTriangle } from 'lucide-react'
 import { YearEndAdjRecord } from '@/lib/types'
 import * as XLSX from 'xlsx'
 import { staffKey } from '@/lib/staffName'
 import { useColumnTable, ColDef } from '@/components/ColumnFilter'
+import { YE_STATUSES, YeStatus, yeStatus, YE_STATUS_COLOR } from '@/lib/yearEndStatus'
 
 const ic = 'border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-400 w-full'
 const PAYMENT_METHODS = ['', 'ダイレクト', '納付書', 'クレジット', 'ネットバンク', 'e-Tax']
@@ -43,7 +44,7 @@ const COLS: ColDef<YearEndAdjRecord>[] = [
   { key: 'return_method', kind: 'select', get: r => r.return_method },
   { key: 'notes', kind: 'text', get: r => r.notes },
   { key: 'next_year_notes', kind: 'text', get: r => r.next_year_notes },
-  { key: 'status', kind: 'bool', get: r => r.status === '完了', yes: '完了', no: '未完了' },
+  { key: 'status', kind: 'select', get: r => yeStatus(r.status), order: [...YE_STATUSES] },
 ]
 
 function emptyForm(year: number): FormData {
@@ -78,7 +79,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
   const [loading, setLoading] = useState(false)
   const [filterName, setFilterName] = useState('')
   const [filterStaff, setFilterStaff] = useState('')
-  const [filterStatus, setFilterStatus] = useState<'全て' | '未完了' | '完了'>('全て')
+  const [filterStatus, setFilterStatus] = useState<'全て' | YeStatus>('全て')
   const [editingRecord, setEditingRecord] = useState<YearEndAdjRecord | null>(null)
   const [form, setForm] = useState<FormData>(emptyForm(year))
   const [saving, setSaving] = useState(false)
@@ -129,7 +130,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
 
   function openEdit(rec: YearEndAdjRecord) {
     setEditingRecord(rec)
-    setForm({ ...rec })
+    setForm({ ...rec, status: yeStatus(rec.status) })
   }
 
   function setF<K extends keyof FormData>(key: K, val: FormData[K]) {
@@ -158,11 +159,15 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
     load()
   }
 
-  async function toggleStatus(rec: YearEndAdjRecord) {
-    const newStatus = rec.status === '完了' ? '未完了' : '完了'
-    const supabase = createClient()
-    await supabase.from('year_end_adj_records').update({ status: newStatus }).eq('id', rec.id)
+  // 一覧の「進捗」で選んだらすぐ保存する
+  async function changeStatus(rec: YearEndAdjRecord, newStatus: YeStatus) {
+    const before = rec.status
     setRecords(rs => rs.map(r => r.id === rec.id ? { ...r, status: newStatus } : r))
+    const { error } = await createClient().from('year_end_adj_records').update({ status: newStatus }).eq('id', rec.id)
+    if (error) {
+      alert('進捗の保存エラー: ' + error.message)
+      setRecords(rs => rs.map(r => r.id === rec.id ? { ...r, status: before } : r))
+    }
   }
 
   const divisionOptions = Array.from(new Set(allUsers.map(u => u.division).filter(Boolean))).sort() as string[]
@@ -172,14 +177,15 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
 
   const normFilterName = filterName.normalize('NFKC')
   const filtered = ct.apply(records.filter(r => {
-    if (filterStatus !== '全て' && r.status !== filterStatus) return false
+    if (filterStatus !== '全て' && yeStatus(r.status) !== filterStatus) return false
     if (normFilterName && !r.client_name.normalize('NFKC').includes(normFilterName) && !(r.client_code || '').normalize('NFKC').includes(normFilterName)) return false
     if (filterDivision && staffInDivision && !staffInDivision.has(staffKey(r.staff_name))) return false
     if (filterStaff && staffKey(r.staff_name) !== staffKey(filterStaff)) return false
     return true
   }))
 
-  const doneCount = filtered.filter(r => r.status === '完了').length
+  const yeDoneCount = filtered.filter(r => yeStatus(r.status) === '年末調整完了').length
+  const allDoneCount = filtered.filter(r => yeStatus(r.status) === '全て完了').length
   const totalTax = filtered.reduce((s, r) => s + (r.tax_amount || 0), 0)
 
   function handlePrint() {
@@ -208,7 +214,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
       <td>${r.return_method || ''}</td>
       <td class="note">${r.notes || ''}</td>
       <td class="note${r.next_year_notes ? ' hasnote' : ''}">${r.next_year_notes ? '⚠ ' + r.next_year_notes : ''}</td>
-      <td class="c${r.status === '完了' ? ' done' : ''}">${r.status === '完了' ? '✓' : ''}</td>
+      <td class="c${yeStatus(r.status) !== '未完了' ? ' done' : ''}">${yeStatus(r.status) === '未完了' ? '' : yeStatus(r.status) === '全て完了' ? '全て' : '年調'}</td>
     </tr>`).join('')
 
     const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>${title}</title>
@@ -226,7 +232,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
     .name{width:9%}.dt{width:4%;text-align:center}.c{width:2.5%;text-align:center}.note{width:6%}.num{width:4.5%;text-align:right}
     </style></head><body>
     <h1>${title}</h1>
-    <div class="sub">完了 ${doneCount}件 / 全${filtered.length}件${totalTax > 0 ? `　　納税額合計：${totalTax.toLocaleString('ja-JP')}円` : ''}</div>
+    <div class="sub">年末調整完了 ${yeDoneCount}件・全て完了 ${allDoneCount}件 / 全${filtered.length}件${totalTax > 0 ? `　　納税額合計：${totalTax.toLocaleString('ja-JP')}円` : ''}</div>
     <table>
       <thead><tr>
         <th style="width:4%">顧客CD</th><th class="name">顧客名</th>
@@ -237,7 +243,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
         <th class="num">納税額</th><th class="dt">納付確認</th><th class="dt">ダイレクト確認</th>
         <th class="c">法調</th><th class="c">給与</th><th class="c">償却</th>
         <th class="c">返却</th><th style="width:4%">返却方法</th>
-        <th class="note">備考</th><th class="note">翌年引継</th><th class="c">完了</th>
+        <th class="note">備考</th><th class="note">翌年引継</th><th class="c">進捗</th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>
@@ -260,7 +266,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
       r.tax_amount || 0, r.payment_confirmed_at || '', r.direct_payment_confirmed_at || '',
       r.houjin_chosho ? '有' : '', r.salary_report ? '✓' : '', r.depreciation_assets ? '有' : '',
       r.returned ? '✓' : '', r.return_method || '',
-      r.notes || '', r.next_year_notes || '', r.status,
+      r.notes || '', r.next_year_notes || '', yeStatus(r.status),
     ])
     const ws = XLSX.utils.aoa_to_sheet([[`年末調整業務管理表　令和${reiwa}年（${year}年）`], [], header, ...rows])
     const wb = XLSX.utils.book_new()
@@ -293,7 +299,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
           </select>
         )}
         <div className="flex rounded-lg border border-gray-300 overflow-hidden text-sm">
-          {(['全て', '未完了', '完了'] as const).map(s => (
+          {(['全て', ...YE_STATUSES] as const).map(s => (
             <button key={s} onClick={() => setFilterStatus(s)}
               className={`px-3 py-1.5 ${filterStatus === s ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
               {s}
@@ -302,7 +308,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
         </div>
         {records.length > 0 && ct.clearButton()}
         <span className="text-sm text-gray-500 ml-1">
-          完了 <span className="font-bold text-green-600">{doneCount}</span> / {filtered.length}件
+          年末調整完了 <span className="font-bold text-blue-600">{yeDoneCount}</span>・全て完了 <span className="font-bold text-green-600">{allDoneCount}</span> / {filtered.length}件
           {totalTax > 0 && <span className="ml-3 text-gray-600">納税額合計：<span className="font-bold">{totalTax.toLocaleString('ja-JP')}円</span></span>}
         </span>
         <div className="ml-auto flex gap-2">
@@ -347,7 +353,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
                 <th className="px-2 py-2 text-center w-22">{ct.sortLabel('return_method', '返却方法')}</th>
                 <th className="px-2 py-2 text-left w-32">{ct.sortLabel('notes', '備考')}</th>
                 <th className="px-2 py-2 text-left w-28">{ct.sortLabel('next_year_notes', '翌年引継')}</th>
-                <th className="px-2 py-2 text-center w-14">{ct.sortLabel('status', '完了')}</th>
+                <th className="px-2 py-2 text-center w-28">{ct.sortLabel('status', '進捗')}</th>
               </tr>
               <tr>
                 <th className="px-1 pb-1.5 text-left sticky left-0 bg-gray-50 z-10">{ct.filter('client_code', records)}</th>
@@ -383,7 +389,7 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
                 const hasNextYear = !!rec.next_year_notes
                 return (
                 <tr key={rec.id}
-                  className={`cursor-pointer transition ${hasNextYear ? 'bg-amber-50 hover:bg-amber-100' : idx % 2 === 1 ? 'bg-gray-50/50 hover:bg-blue-50' : 'hover:bg-blue-50'} ${rec.status === '完了' ? 'opacity-60' : ''}`}
+                  className={`cursor-pointer transition ${hasNextYear ? 'bg-amber-50 hover:bg-amber-100' : idx % 2 === 1 ? 'bg-gray-50/50 hover:bg-blue-50' : 'hover:bg-blue-50'} ${yeStatus(rec.status) === '全て完了' ? 'opacity-60' : ''}`}
                   onClick={() => openEdit(rec)}>
                   <td className="px-2 py-1.5 font-mono text-gray-500 sticky left-0 bg-inherit z-10">{rec.client_code}</td>
                   <td className="px-2 py-1.5 font-medium sticky left-16 bg-inherit z-10 flex items-center gap-1">
@@ -414,10 +420,11 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
                       ? <span className="text-amber-700 font-medium">⚠ {rec.next_year_notes}</span>
                       : ''}
                   </td>
-                  <td className="px-2 py-1.5 text-center" onClick={e => { e.stopPropagation(); toggleStatus(rec) }}>
-                    {rec.status === '完了'
-                      ? <CheckCircle size={16} className="mx-auto text-green-500" />
-                      : <Circle size={16} className="mx-auto text-gray-300 hover:text-green-400" />}
+                  <td className="px-2 py-1.5 text-center" onClick={e => e.stopPropagation()}>
+                    <select value={yeStatus(rec.status)} onChange={e => changeStatus(rec, e.target.value as YeStatus)}
+                      className={`border rounded px-1 py-0.5 text-xs font-medium ${YE_STATUS_COLOR[yeStatus(rec.status)]}`}>
+                      {YE_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
                   </td>
                 </tr>
                 )
@@ -553,10 +560,10 @@ export default function YearEndAdjTab({ year, openCode }: Props) {
               {/* 進捗 */}
               <div className="flex items-center gap-3 pt-1 border-t">
                 <span className="text-xs text-gray-500">進捗</span>
-                {(['未完了', '完了'] as const).map(s => (
+                {YE_STATUSES.map(s => (
                   <button key={s} onClick={() => setF('status', s)}
                     className={`px-4 py-1.5 text-sm rounded-lg border ${form.status === s
-                      ? s === '完了' ? 'bg-green-600 text-white border-green-600' : 'bg-orange-500 text-white border-orange-500'
+                      ? s === '全て完了' ? 'bg-green-600 text-white border-green-600' : s === '年末調整完了' ? 'bg-blue-600 text-white border-blue-600' : 'bg-orange-500 text-white border-orange-500'
                       : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
                     {s}
                   </button>

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { yeStatus } from '@/lib/yearEndStatus'
 import { bulletinTargets } from '@/lib/bulletinTarget'
 import BulletinAttachmentList, { BulletinAttachment } from '@/components/BulletinAttachmentList'
 import { staffKey } from '@/lib/staffName'
@@ -170,12 +171,13 @@ export default function DashboardPage() {
   const [progressLoading, setProgressLoading] = useState(true)
   const [storageBytes, setStorageBytes] = useState(0)
   const STORAGE_LIMIT_BYTES = 1 * 1024 * 1024 * 1024 // 1GB（Supabaseフリープラン上限）
-  interface AnnualRecord { client_code: string | null; client_name: string; staff_name: string | null; unprocessed: boolean; docPending: boolean }
+  // steps：年末調整の項目ごとの済み（資料配布・資料預り・発送・申告・返却）。年末調整だけ
+  interface AnnualRecord { client_code: string | null; client_name: string; staff_name: string | null; unprocessed: boolean; docPending: boolean; steps?: boolean[] }
   const [annualItems, setAnnualItems] = useState<{ yearEnd: AnnualRecord[]; withholding: AnnualRecord[]; taxReturn: AnnualRecord[] }>({ yearEnd: [], withholding: [], taxReturn: [] })
   const [showYearEnd, setShowYearEnd] = useState(false)
   const [showWithholding, setShowWithholding] = useState(false)
   const [showTaxReturn, setShowTaxReturn] = useState(false)
-  const [annualExpand, setAnnualExpand] = useState<{ section: 'yearEnd' | 'withholding' | 'taxReturn' | null; filter: 'unprocessed' | 'docPending'; staff: string | null }>({ section: null, filter: 'unprocessed', staff: null })
+  const [annualExpand, setAnnualExpand] = useState<{ section: 'yearEnd' | 'withholding' | 'taxReturn' | null; filter: 'unprocessed' | 'done' | 'docPending'; staff: string | null }>({ section: null, filter: 'unprocessed', staff: null })
   const [settleFilterStaff, setSettleFilterStaff] = useState<string | null>(null)
   const [monthlyFilterStaff, setMonthlyFilterStaff] = useState<string | null>(null)
   const [settleShowTable, setSettleShowTable] = useState(false)
@@ -342,7 +344,7 @@ export default function DashboardPage() {
     // ── 年調・源泉・確定申告（全レコード取得）+ 返却書類未返却 ──
     const annualP = Promise.all([
       supabase.from('year_end_adj_records')
-        .select('client_code, client_name, staff_name, status, material_received_at')
+        .select('client_code, client_name, staff_name, status, material_distributed_at, material_received_at, sent_filed_at, returned')
         .eq('year', currentYear),
       supabase.from('withholding_semi_records')
         .select('client_code, client_name, staff_name, status, doc_received_at')
@@ -379,7 +381,9 @@ export default function DashboardPage() {
     setAnnualItems({
       yearEnd: (yearEndRaw || []).map(r => ({
         client_code: r.client_code, client_name: r.client_name, staff_name: r.staff_name,
-        unprocessed: r.status === '未完了', docPending: !r.material_received_at,
+        // 未処理は進捗が「未完了」のもの（年末調整完了・全て完了は処理済み）
+        unprocessed: yeStatus(r.status) === '未完了', docPending: !r.material_received_at,
+        steps: [!!r.material_distributed_at, !!r.material_received_at, !!r.sent_filed_at, !!r.returned],
       })),
       withholding: (withholdingRaw || []).map(r => ({
         client_code: r.client_code, client_name: r.client_name, staff_name: r.staff_name,
@@ -751,6 +755,9 @@ export default function DashboardPage() {
           const records = annualItems[sectionKey]
           const unprocessedList = records.filter(r => r.unprocessed)
           const docPendingList  = records.filter(r => r.docPending)
+          // 処理済みの件数・項目ごとの進捗は年末調整だけ
+          const withDone = sectionKey === 'yearEnd'
+          const doneList = records.filter(r => !r.unprocessed)
 
           // 担当者別集計
           function byStaff(list: AnnualRecord[]) {
@@ -762,10 +769,19 @@ export default function DashboardPage() {
           const isExpanded = annualExpand.section === sectionKey
           const expandFilter = annualExpand.filter
           const expandStaff = annualExpand.staff
-          const activeList = expandFilter === 'unprocessed' ? unprocessedList : docPendingList
+          const activeList = expandFilter === 'unprocessed' ? unprocessedList : expandFilter === 'done' ? doneList : docPendingList
           const displayList = activeList.filter(r => !expandStaff || (r.staff_name || '未割当') === expandStaff)
 
-          function toggle(filter: 'unprocessed' | 'docPending', staff: string | null) {
+          // 担当者を選んでいればその人の分、なければ全員分の項目ごとの進捗
+          const stepBase = records.filter(r => !(isExpanded && expandStaff) || (r.staff_name || '未割当') === expandStaff)
+          const STEP_LABELS = ['資料配布', '資料預り', '発送・申告', '返却']
+          // 担当者の一覧：年末調整は処理済みだけの人も出す（未処理の多い順）
+          const staffRows = withDone
+            ? byStaff(records).map(([st, all]) => [st, all.filter(r => r.unprocessed)] as [string, AnnualRecord[]])
+                .sort((a, b) => b[1].length - a[1].length)
+            : byStaff(unprocessedList)
+
+          function toggle(filter: 'unprocessed' | 'done' | 'docPending', staff: string | null) {
             const same = isExpanded && expandFilter === filter && expandStaff === staff
             setAnnualExpand(same ? { section: null, filter, staff: null } : { section: sectionKey, filter, staff })
           }
@@ -798,7 +814,7 @@ export default function DashboardPage() {
               ) : (
                 <>
                   {/* カウントバナー */}
-                  <div className="grid grid-cols-2 divide-x border-b">
+                  <div className={`grid ${withDone ? 'grid-cols-3' : 'grid-cols-2'} divide-x border-b`}>
                     <button onClick={() => toggle('unprocessed', null)}
                       className={`px-5 py-3 text-left hover:bg-gray-50 transition ${isExpanded && expandFilter === 'unprocessed' && !expandStaff ? 'bg-orange-50' : ''}`}>
                       <div className={`text-xl font-bold ${unprocessedList.length > 0 ? 'text-orange-600' : 'text-green-600'}`}>
@@ -806,6 +822,13 @@ export default function DashboardPage() {
                       </div>
                       <div className="text-xs text-gray-500 mt-0.5">未処理</div>
                     </button>
+                    {withDone && (
+                      <button onClick={() => toggle('done', null)}
+                        className={`px-5 py-3 text-left hover:bg-gray-50 transition ${isExpanded && expandFilter === 'done' && !expandStaff ? 'bg-green-50' : ''}`}>
+                        <div className="text-xl font-bold text-green-600">{doneList.length}件</div>
+                        <div className="text-xs text-gray-500 mt-0.5">処理済み</div>
+                      </button>
+                    )}
                     <button onClick={() => toggle('docPending', null)}
                       className={`px-5 py-3 text-left hover:bg-gray-50 transition ${isExpanded && expandFilter === 'docPending' && !expandStaff ? 'bg-yellow-50' : ''}`}>
                       <div className={`text-xl font-bold ${docPendingList.length > 0 ? 'text-yellow-600' : 'text-green-600'}`}>
@@ -815,20 +838,49 @@ export default function DashboardPage() {
                     </button>
                   </div>
 
+                  {/* 項目ごとの進捗（年末調整） */}
+                  {withDone && (
+                    <div className="px-5 py-3 border-b space-y-1.5">
+                      <div className="text-xs text-gray-500">項目ごとの進捗{isExpanded && expandStaff ? `（${expandStaff}）` : '（全員）'}</div>
+                      {STEP_LABELS.map((lb, i) => {
+                        const n = stepBase.filter(r => r.steps?.[i]).length
+                        const pct = stepBase.length ? Math.round(n / stepBase.length * 100) : 0
+                        return (
+                          <div key={lb} className="flex items-center gap-2 text-xs">
+                            <span className="w-16 shrink-0 text-gray-600">{lb}</span>
+                            <div className="flex-1 h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                              <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
+                            </div>
+                            <span className="w-20 shrink-0 text-right text-gray-600 tabular-nums">{n}/{stepBase.length}（{pct}%）</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
                   {/* 担当者別リスト */}
                   <div className="divide-y divide-gray-50">
-                    {byStaff(unprocessedList).map(([staff, items]) => {
+                    {staffRows.map(([staff, items]) => {
                       const docCnt = docPendingList.filter(r => (r.staff_name || '未割当') === staff).length
-                      const activeRow = isExpanded && expandFilter === 'unprocessed' && expandStaff === staff
+                      const doneCnt = withDone ? doneList.filter(r => (r.staff_name || '未割当') === staff).length : 0
+                      const activeRow = isExpanded && expandStaff === staff
                       return (
                         <button key={staff} onClick={() => toggle('unprocessed', staff)}
                           className={`w-full flex items-center justify-between px-5 py-2.5 text-left transition ${activeRow ? 'bg-orange-50' : 'hover:bg-gray-50'}`}>
                           <span className={`text-sm font-semibold ${activeRow ? 'text-orange-700' : 'text-gray-800'}`}>{staff}</span>
                           <div className="flex items-center gap-3 text-xs">
-                            <button onClick={e => { e.stopPropagation(); toggle('unprocessed', staff) }}
-                              className="text-orange-600 font-bold hover:underline">
-                              未処理 {items.length}件
-                            </button>
+                            {(items.length > 0 || !withDone) && (
+                              <button onClick={e => { e.stopPropagation(); toggle('unprocessed', staff) }}
+                                className="text-orange-600 font-bold hover:underline">
+                                未処理 {items.length}件
+                              </button>
+                            )}
+                            {doneCnt > 0 && (
+                              <button onClick={e => { e.stopPropagation(); toggle('done', staff) }}
+                                className="text-green-600 font-bold hover:underline">
+                                処理済み {doneCnt}件
+                              </button>
+                            )}
                             {docCnt > 0 && (
                               <button onClick={e => { e.stopPropagation(); toggle('docPending', staff) }}
                                 className="text-yellow-600 font-bold hover:underline">
@@ -844,8 +896,8 @@ export default function DashboardPage() {
                   {/* 展開リスト */}
                   {isExpanded && (
                     <div className="border-t">
-                      <div className={`px-5 py-2 flex items-center justify-between text-xs font-medium ${expandFilter === 'unprocessed' ? 'bg-orange-50 text-orange-700' : 'bg-yellow-50 text-yellow-700'}`}>
-                        <span>{expandFilter === 'unprocessed' ? '未処理' : '書類未達'}{expandStaff ? `（${expandStaff}）` : '（全員）'} {displayList.length}件</span>
+                      <div className={`px-5 py-2 flex items-center justify-between text-xs font-medium ${expandFilter === 'unprocessed' ? 'bg-orange-50 text-orange-700' : expandFilter === 'done' ? 'bg-green-50 text-green-700' : 'bg-yellow-50 text-yellow-700'}`}>
+                        <span>{expandFilter === 'unprocessed' ? '未処理' : expandFilter === 'done' ? '処理済み' : '書類未達'}{expandStaff ? `（${expandStaff}）` : '（全員）'} {displayList.length}件</span>
                         <Link href={sectionKey === 'taxReturn' ? '/tax-return' : '/annual-tasks'} className={`${accentText} hover:underline`}>進捗ページへ →</Link>
                       </div>
                       <table className="w-full text-xs">
